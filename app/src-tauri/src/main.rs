@@ -229,6 +229,28 @@ fn run_check() -> Vec<CheckItem> {
         .collect()
 }
 
+#[tauri::command]
+fn check_update() -> Option<String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .user_agent("NR-BREAK-App")
+        .build()
+        .ok()?;
+    let resp: serde_json::Value = client
+        .get("https://api.github.com/repos/NasaRekkim/NR-BREAK/releases/latest")
+        .send()
+        .ok()?
+        .json()
+        .ok()?;
+    let tag = resp.get("tag_name")?.as_str()?.to_string();
+    let current = format!("v{}", env!("CARGO_PKG_VERSION"));
+    if tag != current {
+        Some(tag)
+    } else {
+        None
+    }
+}
+
 fn ensure_admin() -> bool {
     let ok = Command::new("net")
         .args(["session"])
@@ -331,7 +353,8 @@ fn main() {
             get_status,
             toggle_dpi,
             set_gateway,
-            run_check
+            run_check,
+            check_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -242,6 +242,14 @@
     window.addEventListener('DOMContentLoaded', () => {
       refreshStatus();
       setInterval(refreshStatus, 4000);
+      if (invoke) {
+        invoke('check_update').then(tag => {
+          if (tag) {
+            const bar = document.getElementById('checkBar');
+            bar.innerHTML = `<span style="color:var(--accent);">Доступно обновление ${tag} на GitHub</span>`;
+          }
+        }).catch(() => {});
+      }
     });
   </script>
 </body>
