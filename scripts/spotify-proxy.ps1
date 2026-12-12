@@ -2,7 +2,8 @@
 # NR-BREAK - Automatic Free Non-Tor SOCKS5 Proxy Finder for Spotify
 # ==============================================================================
 param(
-    [switch]$Disable
+    [switch]$Disable,
+    [switch]$IfNeeded
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,11 +11,24 @@ $ErrorActionPreference = "Stop"
 
 $PrefsPath = Join-Path $env:APPDATA "Spotify\prefs"
 if (-not (Test-Path $PrefsPath)) {
+    if ($IfNeeded) { exit 0 }
     throw "Файл настроек Spotify не найден ($PrefsPath). Сначала хотя бы один раз запустите Spotify."
 }
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Q = [char]34
+
+if ($IfNeeded) {
+    $curLine = Get-Content $PrefsPath | Where-Object { $_ -match '^network\.proxy\.addr="([^@]+)@socks5"' } | Select-Object -First 1
+    if ($curLine -and $curLine -match '^network\.proxy\.addr="([^@]+)@socks5"') {
+        $curPx = $Matches[1]
+        $chk = & curl.exe -s -o NUL -w "%{http_code}" --socks5-hostname $curPx --max-time 2 "https://apresolve.spotify.com/?type=accesspoint"
+        if ($chk -eq "200") {
+            Write-Output "PROXY=$curPx"
+            exit 0
+        }
+    }
+}
 
 if ($Disable) {
     Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

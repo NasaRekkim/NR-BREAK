@@ -106,6 +106,27 @@ fn cleanup_conflicts() {
     }
 }
 
+fn maybe_refresh_spotify_proxy(root: &PathBuf) {
+    let script = root.join("scripts").join("spotify-proxy.ps1");
+    if script.exists() {
+        let root_clone = root.clone();
+        std::thread::spawn(move || {
+            let _ = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    script.to_string_lossy().as_ref(),
+                    "-IfNeeded",
+                ])
+                .current_dir(&root_clone)
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        });
+    }
+}
+
 #[tauri::command]
 async fn toggle_dpi() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -137,6 +158,7 @@ async fn toggle_dpi() -> Result<bool, String> {
                     if o.status.success() {
                         std::thread::sleep(Duration::from_millis(1200));
                         if is_service_running() {
+                            maybe_refresh_spotify_proxy(&root);
                             return Ok(true);
                         }
                     }
@@ -158,7 +180,11 @@ async fn toggle_dpi() -> Result<bool, String> {
                     .output();
                 std::thread::sleep(Duration::from_millis(1200));
             }
-            Ok(is_service_running())
+            let running = is_service_running();
+            if running {
+                maybe_refresh_spotify_proxy(&root);
+            }
+            Ok(running)
         }
     })
     .await
