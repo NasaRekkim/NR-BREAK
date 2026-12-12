@@ -63,5 +63,6 @@ chmod +x /opt/tmp/NR-BREAK/keenetic/install.sh
 
 ## Поддержать
 
+- **TON / USDT (TON):** `UQAu84nD8AagV4cDTcbMp484xiIAv_vCkYdD6Nrogavplhad`
 - **USDT (TRC-20):** `TXRraCBGC7N1kyggL9DA5h2h15Ei2hpZfA`
 
