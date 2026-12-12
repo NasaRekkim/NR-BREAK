@@ -60,3 +60,8 @@ chmod +x /opt/tmp/NR-BREAK/keenetic/install.sh
   ```powershell
   Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxyEnable -Value 0
   ```
+
+## Поддержать
+
+- **USDT (TRC-20):** `TXRraCBGC7N1kyggL9DA5h2h15Ei2hpZfA`
+
