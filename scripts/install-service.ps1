@@ -1,7 +1,14 @@
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "logs") | Out-Null
+$RootSafe = $Root.Replace("\", "/")
+try {
+    $fso = New-Object -ComObject Scripting.FileSystemObject
+    $sp = $fso.GetFolder($Root).ShortPath
+    if ($sp) { $RootSafe = $sp.Replace("\", "/") }
+} catch {}
 $Conf = Join-Path $Root "winws2.conf"
+$ConfSafe = "$RootSafe/winws2.conf"
 $Exe = Join-Path $Root "bin\win\winws2.exe"
 
 if (-not (Test-Path $Exe)) {
@@ -9,24 +16,24 @@ if (-not (Test-Path $Exe)) {
 }
 
 $ArgsList = @(
-    "--hostlist-auto-debug=$Root\logs/hostlist-auto.log",
+    "--hostlist-auto-debug=$RootSafe/logs/hostlist-auto.log",
     "--wf-tcp-out=80,443,2053,2083,2087,2096,8443",
     "--wf-tcp-in=80,443,2053,2083,2087,2096,8443",
     "--wf-udp-out=443,19294-19344,50000-65535",
     "--wf-udp-in=443,19294-19344,50000-65535",
-    "--lua-init=@$Root\lua/zapret-lib.lua",
-    "--lua-init=@$Root\lua/zapret-antidpi.lua",
-    "--lua-init=@$Root\lua/zapret-auto.lua",
-    "--lua-init=@$Root\lua/custom-dpi.lua",
-    "--blob=fake_tls_google:@$Root\files/fake/tls_clienthello_www_google_com.bin",
-    "--blob=fake_tls_sber:@$Root\files/fake/tls_clienthello_sberbank_ru.bin",
-    "--blob=fake_quic_google:@$Root\files/fake/quic_initial_www_google_com.bin",
-    "--blob=fake_discord_udp:@$Root\files/fake/discord-ip-discovery-with-port.bin",
+    "--lua-init=@$RootSafe/lua/zapret-lib.lua",
+    "--lua-init=@$RootSafe/lua/zapret-antidpi.lua",
+    "--lua-init=@$RootSafe/lua/zapret-auto.lua",
+    "--lua-init=@$RootSafe/lua/custom-dpi.lua",
+    "--blob=fake_tls_google:@$RootSafe/files/fake/tls_clienthello_www_google_com.bin",
+    "--blob=fake_tls_sber:@$RootSafe/files/fake/tls_clienthello_sberbank_ru.bin",
+    "--blob=fake_quic_google:@$RootSafe/files/fake/quic_initial_www_google_com.bin",
+    "--blob=fake_discord_udp:@$RootSafe/files/fake/discord-ip-discovery-with-port.bin",
     "--filter-udp=443",
-    "--hostlist=$Root\lists/domains-google.txt",
-    "--hostlist=$Root\lists/domains-bypass.txt",
-    "--hostlist=$Root\lists/domains-games.txt",
-    "--hostlist-exclude=$Root\lists/domains-exclude.txt",
+    "--hostlist=$RootSafe/lists/domains-google.txt",
+    "--hostlist=$RootSafe/lists/domains-bypass.txt",
+    "--hostlist=$RootSafe/lists/domains-games.txt",
+    "--hostlist-exclude=$RootSafe/lists/domains-exclude.txt",
     "--out-range=-n8",
     "--in-range=-n4",
     "--lua-desync=circular:fails=2:udp_out=4:udp_in=1",
@@ -42,7 +49,7 @@ $ArgsList = @(
     "--lua-desync=fake:blob=fake_discord_udp:ip_autottl=-2,3-20:ip_ttl=6:repeats=6",
     "--new",
     "--filter-tcp=443",
-    "--hostlist=$Root\lists/domains-google.txt",
+    "--hostlist=$RootSafe/lists/domains-google.txt",
     "--out-range=-s34228",
     "--in-range=-s5556",
     "--lua-desync=circular:fails=3:retrans=3:nld=2:time=60",
@@ -58,12 +65,12 @@ $ArgsList = @(
     "--lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:strategy=5",
     "--new",
     "--filter-tcp=80,443,2053,2083,2087,2096,8443",
-    "--hostlist=$Root\lists/domains-bypass.txt",
-    "--hostlist=$Root\lists/domains-games.txt",
-    "--hostlist-auto=$Root\lists/domains-auto.txt",
+    "--hostlist=$RootSafe/lists/domains-bypass.txt",
+    "--hostlist=$RootSafe/lists/domains-games.txt",
+    "--hostlist-auto=$RootSafe/lists/domains-auto.txt",
     "--hostlist-auto-fail-threshold=2",
     "--hostlist-auto-retrans-threshold=2",
-    "--hostlist-exclude=$Root\lists/domains-exclude.txt",
+    "--hostlist-exclude=$RootSafe/lists/domains-exclude.txt",
     "--out-range=-s34228",
     "--in-range=-s5556",
     "--lua-desync=circular:fails=3:retrans=3:nld=2:time=60",
@@ -107,7 +114,7 @@ for ($i = 0; $i -lt 10; $i++) {
 & sc.exe stop "WinDivert" 2>&1 | Out-Null
 Start-Sleep -Milliseconds 800
 
-$BinPath = "`"$Exe`" @`"$Conf`""
+$BinPath = "`"$Exe`" @`"$ConfSafe`""
 $ExistingSvc = & sc.exe query "win-dpi-bypass" 2>&1
 if ($LASTEXITCODE -eq 0) {
     & sc.exe config "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= auto | Out-Null

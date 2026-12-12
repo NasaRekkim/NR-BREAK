@@ -348,6 +348,16 @@ async fn setup_spotify_proxy() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn open_url(url: String) {
+    if url.starts_with("https://") {
+        let _ = Command::new("cmd.exe")
+            .args(["/C", "start", "", &url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+}
+
+#[tauri::command]
 async fn check_update() -> Option<String> {
     tauri::async_runtime::spawn_blocking(|| {
         let client = reqwest::blocking::Client::builder()
@@ -475,6 +485,7 @@ fn main() {
             set_gateway,
             run_check,
             setup_spotify_proxy,
+            open_url,
             check_update
         ])
         .run(tauri::generate_context!())

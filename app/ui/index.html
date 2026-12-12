@@ -125,7 +125,7 @@
 <body>
   <header>
     <div class="brand">NR-<span>BREAK</span></div>
-    <div class="version">NR-BREAK v1.2.12</div>
+    <div class="version">NR-BREAK v1.2.13</div>
   </header>
 
   <div class="center-wrap">
@@ -281,7 +281,7 @@
         invoke('check_update').then(tag => {
           if (tag) {
             const bar = document.getElementById('checkBar');
-            bar.innerHTML = `<span style="color:var(--accent);">Доступно обновление ${tag} на GitHub</span>`;
+            bar.innerHTML = `<button class="link-btn" style="font-size:11px;" onclick="invoke('open_url', { url: 'https://github.com/NasaRekkim/NR-BREAK/releases/latest' })">Доступно обновление ${tag} — скачать на GitHub ↗</button>`;
           }
         }).catch(() => {});
       }
