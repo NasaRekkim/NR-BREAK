@@ -1,5 +1,5 @@
 ﻿# ==============================================================================
-# NR-BREAK - Autonomous Tor (obfs4 + Snowflake) Gateway (127.0.0.1:9050)
+# NR-BREAK - Autonomous Tor + Snowflake Gateway (127.0.0.1:9050)
 # ==============================================================================
 param(
     [switch]$Stop,
@@ -16,9 +16,8 @@ $Root = Split-Path -Parent $PSScriptRoot
 $TorDir = Join-Path $Root "_cache\tor"
 $TorExe = Join-Path $TorDir "tor\tor.exe"
 $PtDir = Join-Path $TorDir "tor\pluggable_transports"
-$Obfs4Exe = Join-Path $PtDir "lyrebird.exe"
-$SnowflakeExe = Join-Path $PtDir "snowflake-client.exe"
-$PtConfigPath = Join-Path $PtDir "pt_config.json"
+$LyrebirdExe = Join-Path $PtDir "lyrebird.exe"
+$SnowflakeLegacyExe = Join-Path $PtDir "snowflake-client.exe"
 $TorData = Join-Path $TorDir "data"
 $TorRc = Join-Path $TorDir "torrc"
 $TorLog = Join-Path $TorDir "tor.log"
@@ -27,7 +26,7 @@ $Existing = Get-Process -Name "tor" -ErrorAction SilentlyContinue | Where-Object
 
 if ($Status) {
     if ($Existing) {
-        Write-Host "[OK] Шлюз Tor (obfs4 + Snowflake) работает (127.0.0.1:9050, PID: $($Existing.Id))" -ForegroundColor Green
+        Write-Host "[OK] Шлюз Tor + Snowflake работает (127.0.0.1:9050, PID: $($Existing.Id))" -ForegroundColor Green
     } else {
         Write-Host "[INFO] Шлюз Tor остановлен." -ForegroundColor Yellow
     }
@@ -50,14 +49,25 @@ if ($Existing) {
 }
 
 if (-not (Test-Path $TorExe)) {
-    Write-Host "[INFO] Первый запуск: скачивание Tor Expert Bundle (~24 MB)..." -ForegroundColor Cyan
+    Write-Host "[INFO] Первый запуск: определение актуальной версии Tor Expert Bundle..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $TorDir | Out-Null
+    $TorVer = "16.0.4"
+    try {
+        $html = & curl.exe -sL --max-time 10 "https://dist.torproject.org/torbrowser/"
+        $matches = [regex]::Matches($html, 'href="(\d+\.\d+(?:\.\d+)?)/"')
+        if ($matches.Count -gt 0) {
+            $vers = $matches | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ }
+            $TorVer = $vers[-1]
+        }
+    } catch {}
+
     $Archive = Join-Path $TorDir "tor.tar.gz"
-    $Url = "https://archive.torproject.org/tor-package-archive/torbrowser/14.0.8/tor-expert-bundle-windows-x86_64-14.0.8.tar.gz"
+    $Url = "https://dist.torproject.org/torbrowser/$TorVer/tor-expert-bundle-windows-x86_64-$TorVer.tar.gz"
+    Write-Host "[INFO] Скачивание Tor Expert Bundle v$TorVer (~24 MB)..." -ForegroundColor Cyan
     & curl.exe -L --retry 2 --max-time 120 -o $Archive $Url
     if (-not (Test-Path $Archive) -or (Get-Item $Archive).Length -lt 1000000) {
         Remove-Item -Force $Archive -ErrorAction SilentlyContinue
-        throw "Не удалось скачать Tor Expert Bundle. Включите DPI-обход и повторите попытку."
+        throw "Не удалось скачать Tor Expert Bundle ($Url). Включите DPI-обход и повторите попытку."
     }
     Write-Host "[INFO] Распаковка Tor + Pluggable Transports..." -ForegroundColor Cyan
     & tar -xzf $Archive -C $TorDir
@@ -69,60 +79,31 @@ if (-not (Test-Path $TorExe)) {
 }
 
 New-Item -ItemType Directory -Force -Path $TorData | Out-Null
+$SnowflakeBin = if (Test-Path $LyrebirdExe) { $LyrebirdExe } elseif (Test-Path $SnowflakeLegacyExe) { $SnowflakeLegacyExe } else { throw "Не найден lyrebird.exe / snowflake-client.exe" }
 
-$TorDataEsc = $TorData.Replace("\", "\\")
-$Obfs4Esc = $Obfs4Exe.Replace("\", "\\")
-$SnowflakeEsc = $SnowflakeExe.Replace("\", "\\")
-
-$Lines = New-Object System.Collections.Generic.List[string]
-$Lines.Add("SocksPort 9050")
-$Lines.Add("DataDirectory $TorDataEsc")
-$Lines.Add("AvoidDiskWrites 1")
-$Lines.Add("ConnectionPadding 0")
-$Lines.Add("NumEntryGuards 3")
-$Lines.Add("CircuitBuildTimeout 15")
-$Lines.Add("LearnCircuitBuildTimeout 0")
-$Lines.Add("UseBridges 1")
-
-if (Test-Path $Obfs4Exe) {
-    $Lines.Add("ClientTransportPlugin obfs4 exec $Obfs4Esc")
-}
-if (Test-Path $SnowflakeExe) {
-    $Lines.Add("ClientTransportPlugin snowflake exec $SnowflakeEsc")
-}
-
-$BridgesAdded = 0
-if (Test-Path $PtConfigPath) {
-    try {
-        $ptCfg = Get-Content $PtConfigPath -Raw | ConvertFrom-Json
-        if ((Test-Path $Obfs4Exe) -and $ptCfg.bridges.obfs4) {
-            foreach ($b in $ptCfg.bridges.obfs4) {
-                $Lines.Add("Bridge $b")
-                $BridgesAdded++
-            }
-        }
-        if ((Test-Path $SnowflakeExe) -and $ptCfg.bridges.snowflake) {
-            foreach ($b in $ptCfg.bridges.snowflake) {
-                $Lines.Add("Bridge $b")
-                $BridgesAdded++
-            }
-        }
-    } catch {}
-}
-
-if ($BridgesAdded -eq 0) {
-    $Lines.Add("Bridge obfs4 193.11.166.194:27015 2D82C2E354D531A68469ADF7F878FA6060C6BACA cert=4TLQPJrTSaDffMK7Nbao6LC7G9OW/NHkUwIdjLSS3KYf0Nv4/nQiiI8dY2TcsQx01NniQg iat-mode=0")
-    $Lines.Add("Bridge obfs4 193.11.166.194:27020 86AC7B8D430DAC4117E9F42C9EAED18133863AAF cert=0LDeJH4JzMDtkJJrFphJCiPqKx7loozKN7VNfuukMGfHO0Z8OGdzHVkhVAOfo1mUdv9cMg iat-mode=0")
-    $Lines.Add("Bridge obfs4 85.31.186.98:443 011F2599C0E9B27EE74B353155E244813763C3E5 cert=ayq0XzCwhpdysn5o0EyDUbmSOx3X/oTEbzDMvczHOdBJKlvIdHHLJGkZARtT4dcBFArPPg iat-mode=0")
-}
+$Lines = @(
+    "SocksPort 9050",
+    "DataDirectory `"$TorData`"",
+    "AvoidDiskWrites 1",
+    "ConnectionPadding 0",
+    "NumEntryGuards 3",
+    "CircuitBuildTimeout 15",
+    "LearnCircuitBuildTimeout 0",
+    "UseBridges 1",
+    "Log notice file `"$TorLog`"",
+    "ClientTransportPlugin snowflake exec `"$SnowflakeBin`"",
+    "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn",
+    "Bridge snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn"
+)
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllLines($TorRc, $Lines, $Utf8NoBom)
+Remove-Item -Force $TorLog -ErrorAction SilentlyContinue
 
-Write-Host "[INFO] Запуск фонового шлюза Tor (obfs4 + Snowflake, 127.0.0.1:9050)..." -ForegroundColor Cyan
-$null = Start-Process -FilePath $TorExe -ArgumentList "-f `"$TorRc`"" -WindowStyle Hidden -RedirectStandardOutput $TorLog
+Write-Host "[INFO] Запуск фонового шлюза Tor + Snowflake (127.0.0.1:9050)..." -ForegroundColor Cyan
+$null = Start-Process -FilePath $TorExe -ArgumentList "-f `"$TorRc`"" -WindowStyle Hidden
 
-for ($i = 0; $i -lt 45; $i++) {
+for ($i = 0; $i -lt 50; $i++) {
     Start-Sleep -Seconds 1
     if (Test-Path $TorLog) {
         $content = Get-Content $TorLog -Raw -ErrorAction SilentlyContinue

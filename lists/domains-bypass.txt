@@ -4,11 +4,14 @@ archive.org
 audio-ak-spotify-com.akamaized.net
 betterdiscord.app
 canva.com
+cdn77.com
+cdn77.org
 cdninstagram.com
 chatgpt.com
 claude.ai
 cloudflare-ech.com
 curseforge.com
+datapacket.com
 dell.com
 deviantart.com
 discord-activities.com

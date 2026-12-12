@@ -167,78 +167,34 @@ async fn toggle_dpi() -> Result<bool, String> {
 
 fn build_torrc(tor_dir: &PathBuf) -> String {
     let pt_dir = tor_dir.join("tor").join("pluggable_transports");
-    let obfs4_exe = pt_dir.join("lyrebird.exe");
-    let snowflake_exe = pt_dir.join("snowflake-client.exe");
-    let pt_config = pt_dir.join("pt_config.json");
+    let lyrebird_exe = pt_dir.join("lyrebird.exe");
+    let snowflake_legacy_exe = pt_dir.join("snowflake-client.exe");
+    let snowflake_bin = if lyrebird_exe.exists() {
+        lyrebird_exe
+    } else {
+        snowflake_legacy_exe
+    };
     let data_dir = tor_dir.join("data");
+    let log_file = tor_dir.join("tor.log");
     let _ = fs::create_dir_all(&data_dir);
 
-    let mut lines = vec![
+    let lines = vec![
         "SocksPort 9050".to_string(),
-        format!(
-            "DataDirectory {}",
-            data_dir.to_string_lossy().replace('\\', "\\\\")
-        ),
+        format!("DataDirectory \"{}\"", data_dir.to_string_lossy()),
         "AvoidDiskWrites 1".to_string(),
         "ConnectionPadding 0".to_string(),
         "NumEntryGuards 3".to_string(),
         "CircuitBuildTimeout 15".to_string(),
         "LearnCircuitBuildTimeout 0".to_string(),
         "UseBridges 1".to_string(),
+        format!("Log notice file \"{}\"", log_file.to_string_lossy()),
+        format!(
+            "ClientTransportPlugin snowflake exec \"{}\"",
+            snowflake_bin.to_string_lossy()
+        ),
+        "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn".to_string(),
+        "Bridge snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn".to_string(),
     ];
-
-    if obfs4_exe.exists() {
-        lines.push(format!(
-            "ClientTransportPlugin obfs4 exec {}",
-            obfs4_exe.to_string_lossy().replace('\\', "\\\\")
-        ));
-    }
-    if snowflake_exe.exists() {
-        lines.push(format!(
-            "ClientTransportPlugin snowflake exec {}",
-            snowflake_exe.to_string_lossy().replace('\\', "\\\\")
-        ));
-    }
-
-    let mut bridges_added = 0usize;
-    if let Ok(raw) = fs::read_to_string(&pt_config) {
-        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
-            if obfs4_exe.exists() {
-                if let Some(arr) = json
-                    .get("bridges")
-                    .and_then(|b| b.get("obfs4"))
-                    .and_then(|v| v.as_array())
-                {
-                    for item in arr {
-                        if let Some(s) = item.as_str() {
-                            lines.push(format!("Bridge {}", s));
-                            bridges_added += 1;
-                        }
-                    }
-                }
-            }
-            if snowflake_exe.exists() {
-                if let Some(arr) = json
-                    .get("bridges")
-                    .and_then(|b| b.get("snowflake"))
-                    .and_then(|v| v.as_array())
-                {
-                    for item in arr {
-                        if let Some(s) = item.as_str() {
-                            lines.push(format!("Bridge {}", s));
-                            bridges_added += 1;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if bridges_added == 0 {
-        lines.push("Bridge obfs4 193.11.166.194:27015 2D82C2E354D531A68469ADF7F878FA6060C6BACA cert=4TLQPJrTSaDffMK7Nbao6LC7G9OW/NHkUwIdjLSS3KYf0Nv4/nQiiI8dY2TcsQx01NniQg iat-mode=0".to_string());
-        lines.push("Bridge obfs4 193.11.166.194:27020 86AC7B8D430DAC4117E9F42C9EAED18133863AAF cert=0LDeJH4JzMDtkJJrFphJCiPqKx7loozKN7VNfuukMGfHO0Z8OGdzHVkhVAOfo1mUdv9cMg iat-mode=0".to_string());
-        lines.push("Bridge obfs4 85.31.186.98:443 011F2599C0E9B27EE74B353155E244813763C3E5 cert=ayq0XzCwhpdysn5o0EyDUbmSOx3X/oTEbzDMvczHOdBJKlvIdHHLJGkZARtT4dcBFArPPg iat-mode=0".to_string());
-    }
 
     lines.join("\n") + "\n"
 }
