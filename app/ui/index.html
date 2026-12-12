@@ -117,7 +117,7 @@
 <body>
   <header>
     <div class="brand">NR-<span>BREAK</span></div>
-    <div class="version">NR-BREAK v1.2</div>
+    <div class="version">NR-BREAK v1.2.6</div>
   </header>
 
   <div class="center-wrap">
@@ -140,7 +140,7 @@
     <div class="card">
       <div class="card-info">
         <div class="card-title">Шлюз (127.0.0.1:9050)</div>
-        <div class="card-sub">Tor + obfs4 для Telegram / Geo-IP</div>
+        <div class="card-sub">Tor (obfs4 + Snowflake) для Telegram / Geo-IP</div>
       </div>
       <label class="switch">
         <input type="checkbox" id="gwToggle" onchange="toggleGateway()" />
@@ -172,6 +172,7 @@
         const dot = document.getElementById('dpiDot');
         const gw = document.getElementById('gwToggle');
 
+        txt.style.color = '';
         if (st.dpi_running) {
           btn.classList.add('active');
           lbl.textContent = 'ОТКЛЮЧИТЬ';

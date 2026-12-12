@@ -4,6 +4,10 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Root "logs") | Out-Null
 $Conf = Join-Path $Root "winws2.conf"
 $Exe = Join-Path $Root "bin\win\winws2.exe"
 
+if (-not (Test-Path $Exe)) {
+    throw "winws2.exe not found at $Exe"
+}
+
 $ArgsList = @(
     "--hostlist-auto-debug=$Root\logs/hostlist-auto.log",
     "--wf-tcp-out=80,443,2053,2083,2087,2096,8443",
@@ -106,17 +110,41 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 $Conflicts = @("zapret", "GoodByeDPI", "ByeDPI", "AmneziaVPN-service", "AmneziaVPNSplitTunnel", "HappService")
 foreach ($svc in $Conflicts) {
-    & sc.exe stop $svc | Out-Null
+    & sc.exe stop $svc 2>&1 | Out-Null
 }
+& sc.exe stop "win-dpi-bypass" 2>&1 | Out-Null
 Get-Process winws, winws2, goodbyedpi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-& sc.exe stop "win-dpi-bypass" | Out-Null
-& sc.exe delete "win-dpi-bypass" | Out-Null
-& sc.exe stop "WinDivert" | Out-Null
-Start-Sleep -Seconds 1
+
+for ($i = 0; $i -lt 10; $i++) {
+    if (-not (Get-Process winws, winws2 -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 300
+}
+
+& sc.exe stop "WinDivert" 2>&1 | Out-Null
+Start-Sleep -Milliseconds 800
 
 $BinPath = "`"$Exe`" @`"$Conf`""
-& sc.exe create "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= auto
-& sc.exe failure "win-dpi-bypass" reset= 60 actions= restart/5000/restart/5000/restart/5000
-& sc.exe start "win-dpi-bypass"
-Start-Sleep -Seconds 2
+$ExistingSvc = & sc.exe query "win-dpi-bypass" 2>&1
+if ($LASTEXITCODE -eq 0) {
+    & sc.exe config "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= auto | Out-Null
+} else {
+    & sc.exe create "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= auto | Out-Null
+}
+& sc.exe failure "win-dpi-bypass" reset= 60 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+& sc.exe start "win-dpi-bypass" | Out-Null
+
+$Started = $false
+for ($i = 0; $i -lt 10; $i++) {
+    Start-Sleep -Milliseconds 500
+    $q = (& sc.exe query "win-dpi-bypass" 2>&1) -join "`n"
+    if ($q -match "RUNNING") {
+        $Started = $true
+        break
+    }
+}
+
 & sc.exe query "win-dpi-bypass"
+if (-not $Started) {
+    Write-Error "Failed to start win-dpi-bypass service."
+    exit 1
+}

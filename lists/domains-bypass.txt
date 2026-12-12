@@ -93,6 +93,7 @@ t.me
 tdesktop.com
 telegram.org
 telesco.pe
+torproject.org
 ttvnw.net
 twimg.com
 twitch.tv
