@@ -284,6 +284,44 @@ async fn run_check() -> Vec<CheckItem> {
 }
 
 #[tauri::command]
+async fn setup_spotify_proxy() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let root = app_root();
+        let script = root.join("scripts").join("spotify-proxy.ps1");
+        if !script.exists() {
+            return Err("Скрипт spotify-proxy.ps1 не найден".to_string());
+        }
+        let out = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                script.to_string_lossy().as_ref(),
+            ])
+            .current_dir(&root)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            if let Some(px) = line.strip_prefix("PROXY=") {
+                return Ok(px.trim().to_string());
+            }
+        }
+        if out.status.success() {
+            Ok("обновлён".to_string())
+        } else {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            Err(stderr.lines().next().unwrap_or("Не найден рабочий прокси").to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn check_update() -> Option<String> {
     tauri::async_runtime::spawn_blocking(|| {
         let client = reqwest::blocking::Client::builder()
@@ -410,6 +448,7 @@ fn main() {
             toggle_dpi,
             set_gateway,
             run_check,
+            setup_spotify_proxy,
             check_update
         ])
         .run(tauri::generate_context!())

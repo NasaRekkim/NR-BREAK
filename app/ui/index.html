@@ -101,6 +101,14 @@
     input:checked + .slider { background: var(--accent); }
     input:checked + .slider:before { transform: translateX(18px); }
 
+    .mini-btn {
+      background: #1d2638; border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 500;
+      transition: 0.2s;
+    }
+    .mini-btn:hover { border-color: var(--accent); color: #fff; }
+    .mini-btn:disabled { opacity: 0.5; cursor: wait; }
+
     footer {
       display: flex;
       justify-content: space-between;
@@ -117,7 +125,7 @@
 <body>
   <header>
     <div class="brand">NR-<span>BREAK</span></div>
-    <div class="version">NR-BREAK v1.2.10</div>
+    <div class="version">NR-BREAK v1.2.11</div>
   </header>
 
   <div class="center-wrap">
@@ -146,6 +154,14 @@
         <input type="checkbox" id="gwToggle" onchange="toggleGateway()" />
         <span class="slider"></span>
       </label>
+    </div>
+
+    <div class="card">
+      <div class="card-info">
+        <div class="card-title">Spotify без VPN</div>
+        <div class="card-sub">Автоподбор бесплатного SOCKS5-прокси</div>
+      </div>
+      <button id="spotifyBtn" class="mini-btn" onclick="setupSpotify()">Найти</button>
     </div>
   </div>
 
@@ -223,6 +239,24 @@
       } finally {
         gw.disabled = false;
         if (bar.textContent.startsWith('Запуск')) bar.textContent = '';
+      }
+    }
+
+    async function setupSpotify() {
+      if (!invoke) return;
+      const btn = document.getElementById('spotifyBtn');
+      const bar = document.getElementById('checkBar');
+      btn.disabled = true;
+      btn.textContent = 'Поиск...';
+      bar.textContent = 'Ищу быстрый бесплатный прокси для Spotify...';
+      try {
+        const px = await invoke('setup_spotify_proxy');
+        bar.innerHTML = `<span style="color:var(--green);">Spotify прокси: ${px} (откройте Spotify)</span>`;
+      } catch (e) {
+        bar.innerHTML = `<span style="color:var(--red);">Spotify: ${e}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Найти';
       }
     }
 
