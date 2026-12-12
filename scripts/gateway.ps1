@@ -49,25 +49,25 @@ if ($Existing) {
 }
 
 if (-not (Test-Path $TorExe)) {
-    Write-Host "[INFO] Первый запуск: определение актуальной версии Tor Expert Bundle..." -ForegroundColor Cyan
+    Write-Host "[INFO] Первый запуск: скачивание Tor Expert Bundle (~23 MB)..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $TorDir | Out-Null
-    $TorVer = "16.0.4"
-    try {
-        $html = & curl.exe -sL --max-time 10 "https://dist.torproject.org/torbrowser/"
-        $matches = [regex]::Matches($html, 'href="(\d+\.\d+(?:\.\d+)?)/"')
-        if ($matches.Count -gt 0) {
-            $vers = $matches | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ }
-            $TorVer = $vers[-1]
-        }
-    } catch {}
-
     $Archive = Join-Path $TorDir "tor.tar.gz"
-    $Url = "https://dist.torproject.org/torbrowser/$TorVer/tor-expert-bundle-windows-x86_64-$TorVer.tar.gz"
-    Write-Host "[INFO] Скачивание Tor Expert Bundle v$TorVer (~24 MB)..." -ForegroundColor Cyan
-    & curl.exe -L --retry 2 --max-time 120 -o $Archive $Url
-    if (-not (Test-Path $Archive) -or (Get-Item $Archive).Length -lt 1000000) {
+    $Urls = @(
+        "https://github.com/NasaRekkim/NR-BREAK/releases/download/tor-bundle/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz",
+        "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
+    )
+    $Downloaded = $false
+    foreach ($Url in $Urls) {
         Remove-Item -Force $Archive -ErrorAction SilentlyContinue
-        throw "Не удалось скачать Tor Expert Bundle ($Url). Включите DPI-обход и повторите попытку."
+        & curl.exe -L --retry 3 --retry-delay 1 --retry-all-errors --speed-limit 10000 --speed-time 10 --max-time 120 -o $Archive $Url
+        if ((Test-Path $Archive) -and (Get-Item $Archive).Length -gt 10000000) {
+            $Downloaded = $true
+            break
+        }
+    }
+    if (-not $Downloaded) {
+        Remove-Item -Force $Archive -ErrorAction SilentlyContinue
+        throw "Не удалось скачать Tor Expert Bundle. Проверьте интернет-соединение и повторите попытку."
     }
     Write-Host "[INFO] Распаковка Tor + Pluggable Transports..." -ForegroundColor Cyan
     & tar -xzf $Archive -C $TorDir
@@ -79,19 +79,19 @@ if (-not (Test-Path $TorExe)) {
 }
 
 New-Item -ItemType Directory -Force -Path $TorData | Out-Null
-$SnowflakeBin = if (Test-Path $LyrebirdExe) { $LyrebirdExe } elseif (Test-Path $SnowflakeLegacyExe) { $SnowflakeLegacyExe } else { throw "Не найден lyrebird.exe / snowflake-client.exe" }
+$SnowflakeRel = if (Test-Path $LyrebirdExe) { "tor\pluggable_transports\lyrebird.exe" } elseif (Test-Path $SnowflakeLegacyExe) { "tor\pluggable_transports\snowflake-client.exe" } else { throw "Не найден lyrebird.exe / snowflake-client.exe" }
 
 $Lines = @(
     "SocksPort 9050",
-    "DataDirectory `"$TorData`"",
+    "DataDirectory data",
     "AvoidDiskWrites 1",
     "ConnectionPadding 0",
     "NumEntryGuards 3",
     "CircuitBuildTimeout 15",
     "LearnCircuitBuildTimeout 0",
     "UseBridges 1",
-    "Log notice file `"$TorLog`"",
-    "ClientTransportPlugin snowflake exec `"$SnowflakeBin`"",
+    "Log notice file tor.log",
+    "ClientTransportPlugin snowflake exec $SnowflakeRel",
     "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn",
     "Bridge snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn"
 )
@@ -101,7 +101,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 Remove-Item -Force $TorLog -ErrorAction SilentlyContinue
 
 Write-Host "[INFO] Запуск фонового шлюза Tor + Snowflake (127.0.0.1:9050)..." -ForegroundColor Cyan
-$null = Start-Process -FilePath $TorExe -ArgumentList "-f `"$TorRc`"" -WindowStyle Hidden
+$null = Start-Process -FilePath $TorExe -ArgumentList "-f torrc" -WorkingDirectory $TorDir -WindowStyle Hidden
 
 for ($i = 0; $i -lt 50; $i++) {
     Start-Sleep -Seconds 1

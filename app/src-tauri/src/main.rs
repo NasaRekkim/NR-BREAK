@@ -168,30 +168,25 @@ async fn toggle_dpi() -> Result<bool, String> {
 fn build_torrc(tor_dir: &PathBuf) -> String {
     let pt_dir = tor_dir.join("tor").join("pluggable_transports");
     let lyrebird_exe = pt_dir.join("lyrebird.exe");
-    let snowflake_legacy_exe = pt_dir.join("snowflake-client.exe");
-    let snowflake_bin = if lyrebird_exe.exists() {
-        lyrebird_exe
+    let snowflake_rel = if lyrebird_exe.exists() {
+        "tor\\pluggable_transports\\lyrebird.exe"
     } else {
-        snowflake_legacy_exe
+        "tor\\pluggable_transports\\snowflake-client.exe"
     };
     let data_dir = tor_dir.join("data");
-    let log_file = tor_dir.join("tor.log");
     let _ = fs::create_dir_all(&data_dir);
 
     let lines = vec![
         "SocksPort 9050".to_string(),
-        format!("DataDirectory \"{}\"", data_dir.to_string_lossy()),
+        "DataDirectory data".to_string(),
         "AvoidDiskWrites 1".to_string(),
         "ConnectionPadding 0".to_string(),
         "NumEntryGuards 3".to_string(),
         "CircuitBuildTimeout 15".to_string(),
         "LearnCircuitBuildTimeout 0".to_string(),
         "UseBridges 1".to_string(),
-        format!("Log notice file \"{}\"", log_file.to_string_lossy()),
-        format!(
-            "ClientTransportPlugin snowflake exec \"{}\"",
-            snowflake_bin.to_string_lossy()
-        ),
+        "Log notice file tor.log".to_string(),
+        format!("ClientTransportPlugin snowflake exec {}", snowflake_rel),
         "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn".to_string(),
         "Bridge snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net,app.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn".to_string(),
     ];
@@ -225,7 +220,8 @@ async fn set_gateway(enable: bool) -> Result<bool, String> {
             let torrc = build_torrc(&tor_dir);
             let _ = fs::write(&torrc_path, torrc);
             let _ = Command::new(&tor_exe)
-                .args(["-f", torrc_path.to_string_lossy().as_ref()])
+                .args(["-f", "torrc"])
+                .current_dir(&tor_dir)
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn();
             std::thread::sleep(Duration::from_millis(600));

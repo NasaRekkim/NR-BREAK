@@ -71,14 +71,14 @@ echo [INFO] Starting winws2 with universal multi-ISP Lua strategies (including G
    --out-range=-s34228 --in-range=-s5556 --lua-desync=circular:fails=3:retrans=3:nld=2:time=60 ^
    --in-range=x ^
    --payload=tls_client_hello ^
-   --lua-desync=tls_client_hello_clone:blob=fake_cloned:sni_del:sni_first=www.google.com:fallback=fake_tls_google:strategy=1 ^
-   --lua-desync=fake:blob=fake_cloned:ip_autottl=-2,3-20:ip_ttl=5:repeats=4:strategy=1 ^
-   --lua-desync=multisplit:pos=1,midsld:strategy=1 ^
-   --lua-desync=fakeddisorder:pos=2:seqovl=1:badsum:tcp_md5:strategy=2 ^
-   --lua-desync=fake:blob=fake_tls_google:tls_mod=rnd,rndsni,dupsid:fool=custom_fool_randseq:repeats=6:strategy=3 ^
-   --lua-desync=multisplit:pos=2:seqovl=652:strategy=3 ^
-   --lua-desync=fake:blob=fake_tls_google:tls_mod=rnd,dupsid:tcp_seq=-10000:ip_id=zero:repeats=8:strategy=4 ^
-   --lua-desync=multidisorder:pos=1,midsld:ip_id=zero:strategy=4 ^
+   --lua-desync=fake:blob=fake_tls_google:tls_mod=rnd,dupsid:tcp_seq=-10000:ip_id=zero:repeats=8:strategy=1 ^
+   --lua-desync=multidisorder:pos=1,midsld:ip_id=zero:strategy=1 ^
+   --lua-desync=tls_client_hello_clone:blob=fake_cloned:sni_del:sni_first=www.google.com:fallback=fake_tls_google:strategy=2 ^
+   --lua-desync=fake:blob=fake_cloned:ip_autottl=-2,3-20:ip_ttl=5:repeats=4:strategy=2 ^
+   --lua-desync=multisplit:pos=1,midsld:strategy=2 ^
+   --lua-desync=fakeddisorder:pos=2:seqovl=1:badsum:tcp_md5:strategy=3 ^
+   --lua-desync=fake:blob=fake_tls_google:tls_mod=rnd,rndsni,dupsid:fool=custom_fool_randseq:repeats=6:strategy=4 ^
+   --lua-desync=multisplit:pos=2:seqovl=652:strategy=4 ^
    --lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:strategy=5 ^
    --lua-desync=fake:blob=fake_tls_sber:badsum:repeats=6:strategy=6 ^
    --lua-desync=multisplit:pos=1,midsld:strategy=6 ^
