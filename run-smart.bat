@@ -43,7 +43,7 @@ echo [INFO] Starting winws2 with universal multi-ISP Lua strategies (including G
    --lua-desync=drop:strategy=2 --new ^
  --filter-udp=19294-19344,50000-65535 --filter-l7=discord,stun ^
    --payload=discord_ip_discovery,stun ^
-   --lua-desync=fake:blob=fake_discord_udp:ip_autottl=-2,3-20:ip_ttl=6:repeats=6 --new ^
+   --lua-desync=fake:blob=fake_quic_google:repeats=6 --new ^
  --filter-tcp=443 --hostlist=lists/domains-google.txt ^
    --out-range=-s34228 --in-range=-s5556 --lua-desync=circular:fails=3:retrans=3:nld=2:time=60 ^
    --in-range=x ^

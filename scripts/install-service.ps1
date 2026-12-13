@@ -46,7 +46,7 @@ $ArgsList = @(
     "--filter-udp=19294-19344,50000-65535",
     "--filter-l7=discord,stun",
     "--payload=discord_ip_discovery,stun",
-    "--lua-desync=fake:blob=fake_discord_udp:ip_autottl=-2,3-20:ip_ttl=6:repeats=6",
+    "--lua-desync=fake:blob=fake_quic_google:repeats=6",
     "--new",
     "--filter-tcp=443",
     "--hostlist=$RootSafe/lists/domains-google.txt",
