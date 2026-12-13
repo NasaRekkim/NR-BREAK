@@ -56,6 +56,9 @@ echo [INFO] Starting winws2 with universal multi-ISP Lua strategies (including G
    --lua-desync=multisplit:pos=1,midsld:strategy=3 ^
    --lua-desync=fakeddisorder:pos=2:seqovl=1:badsum:tcp_md5:strategy=4 ^
    --lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:strategy=5 --new ^
+ --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media ^
+   --out-range=-s34228 --payload=tls_client_hello ^
+   --lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:repeats=4 --new ^
  --filter-tcp=80,443,2053,2083,2087,2096,8443 --hostlist=lists/domains-bypass.txt --hostlist=lists/domains-games.txt --hostlist-auto=lists/domains-auto.txt --hostlist-auto-fail-threshold=2 --hostlist-auto-retrans-threshold=2 --hostlist-exclude=lists/domains-exclude.txt ^
    --out-range=-s34228 --in-range=-s5556 --lua-desync=circular:fails=3:retrans=3:nld=2:time=60 ^
    --in-range=x ^
