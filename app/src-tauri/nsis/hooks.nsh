@@ -7,7 +7,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$marker = Join-Path \"$INSTDIR\" \"_cache\spotify_proxy_set\"; $sp = Join-Path \"$INSTDIR\" \"scripts\spotify-proxy.ps1\"; if ((Test-Path $marker) -and (Test-Path $sp)) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sp -Disable 2>&1 | Out-Null }; sc.exe stop win-dpi-bypass 2>&1 | Out-Null; sc.exe delete win-dpi-bypass 2>&1 | Out-Null; Get-Process winws2,tor,lyrebird,nr-break -EA 0 | Where-Object { $_.Path -like \"$INSTDIR*\" } | Stop-Process -Force -EA 0; Start-Sleep -Milliseconds 600; sc.exe stop WinDivert 2>&1 | Out-Null; sc.exe delete WinDivert 2>&1 | Out-Null"'
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$marker1 = Join-Path \"$INSTDIR\" \"_cache\spotify_proxy_set\"; $marker2 = Join-Path \"$env:LOCALAPPDATA\" \"NR-BREAK\spotify_proxy_set\"; $sp = Join-Path \"$INSTDIR\" \"scripts\spotify-proxy.ps1\"; if (((Test-Path $marker1) -or (Test-Path $marker2)) -and (Test-Path $sp)) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sp -Disable 2>&1 | Out-Null }; sc.exe stop win-dpi-bypass 2>&1 | Out-Null; sc.exe delete win-dpi-bypass 2>&1 | Out-Null; Get-Process winws2,tor,lyrebird,nr-break -EA 0 | Where-Object { $_.Path -like \"$INSTDIR*\" } | Stop-Process -Force -EA 0; Start-Sleep -Milliseconds 600; sc.exe stop WinDivert 2>&1 | Out-Null; sc.exe delete WinDivert 2>&1 | Out-Null"'
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

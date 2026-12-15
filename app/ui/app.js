@@ -68,6 +68,39 @@ async function refreshStatus() {
   }
 }
 
+function showConfirm(title, message, okText = 'Продолжить') {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('confirmModal');
+    const titleEl = document.getElementById('confirmTitle');
+    const msgEl = document.getElementById('confirmMessage');
+    const okBtn = document.getElementById('confirmOkBtn');
+    const cancelBtn = document.getElementById('confirmCancelBtn');
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    okBtn.textContent = okText;
+    modal.classList.remove('hidden');
+
+    const cleanup = (result) => {
+      modal.classList.add('hidden');
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      modal.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      resolve(result);
+    };
+    const onOk = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
+    const onKey = (e) => { if (e.key === 'Escape') cleanup(false); };
+
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    modal.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
 async function toggleBypass() {
   if (!invoke) return;
   const btn = document.getElementById('powerBtn');
@@ -81,7 +114,12 @@ async function toggleBypass() {
     const msg = String(err || '');
     if (msg.startsWith('CONFLICTS:')) {
       const list = msg.slice('CONFLICTS:'.length);
-      if (confirm(`Обнаружены конфликтующие службы (${list}). Остановить их и включить NR-BREAK?`)) {
+      const ok = await showConfirm(
+        'Конфликтующие службы',
+        `Обнаружены конфликтующие службы (${list}). Остановить их и включить NR-BREAK?`,
+        'Остановить и включить'
+      );
+      if (ok) {
         try {
           await invoke('toggle_dpi', { stopConflicts: true, autostart });
           await refreshStatus();
@@ -140,9 +178,10 @@ async function testGateway() {
 
 async function setupSpotify() {
   if (!invoke) return;
-  const ok = confirm(
-    'Экспериментально: скрипт пропишет случайный публичный SOCKS5-прокси в настройки Spotify. ' +
-    'Владелец прокси сможет видеть ваш IP и метаданные Spotify. Продолжить?'
+  const ok = await showConfirm(
+    'Spotify без VPN (эксперимент)',
+    'Скрипт подберёт случайный публичный SOCKS5-прокси и пропишет его в настройки Spotify.\n\nВладелец прокси сможет видеть ваш IP и метаданные Spotify. Перед запуском закройте Spotify.',
+    'Найти прокси'
   );
   if (!ok) return;
 

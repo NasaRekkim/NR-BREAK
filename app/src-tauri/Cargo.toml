@@ -1,6 +1,6 @@
 [package]
 name = "nr-break"
-version = "1.3.2"
+version = "1.3.3"
 description = "NR-BREAK - Autonomous DPI & Geo-IP Bypass"
 authors = ["NasaRekkim"]
 edition = "2021"
