@@ -3,7 +3,7 @@
 use serde::Serialize;
 use std::fs;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
@@ -76,7 +76,7 @@ fn is_service_autostart() -> bool {
     true
 }
 
-fn kill_own_processes(root: &PathBuf, names: &[&str]) {
+fn kill_own_processes(root: &Path, names: &[&str]) {
     let root_esc = root.to_string_lossy().replace('\'', "''");
     let joined = names
         .iter()
@@ -93,7 +93,7 @@ fn kill_own_processes(root: &PathBuf, names: &[&str]) {
         .output();
 }
 
-fn is_own_tor_running(root: &PathBuf) -> bool {
+fn is_own_tor_running(root: &Path) -> bool {
     let tor_exe = root.join("_cache").join("tor").join("tor").join("tor.exe");
     let tor_esc = tor_exe.to_string_lossy().replace('\'', "''");
     let ps = format!(
@@ -110,7 +110,7 @@ fn is_own_tor_running(root: &PathBuf) -> bool {
     false
 }
 
-fn get_gateway_state(root: &PathBuf) -> String {
+fn get_gateway_state(root: &Path) -> String {
     let log_path = root.join("_cache").join("tor").join("tor.log");
     if is_own_tor_running(root) {
         if let Ok(content) = fs::read_to_string(&log_path) {
@@ -272,7 +272,7 @@ async fn set_autostart(enable: bool) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
-fn build_torrc(tor_dir: &PathBuf) -> String {
+fn build_torrc(tor_dir: &Path) -> String {
     let pt_dir = tor_dir.join("tor").join("pluggable_transports");
     let lyrebird_exe = pt_dir.join("lyrebird.exe");
     let snowflake_rel = if lyrebird_exe.exists() {
