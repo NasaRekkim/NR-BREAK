@@ -91,6 +91,7 @@ if (-not (Test-Path $TemplatePath)) {
 $Conf = Join-Path $Root "winws2.conf"
 $ConfSafe = "$RootSafe/winws2.conf"
 $Exe = Join-Path $Root "bin\win\winws2.exe"
+$ExeSafe = ($RootSafe.Replace("/", "\")) + "\bin\win\winws2.exe"
 
 if (-not (Test-Path $Exe)) {
     throw "winws2.exe not found at $Exe"
@@ -101,8 +102,12 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllLines($Conf, $ArgsList, $Utf8NoBom)
 
 # Validate generated config with winws2 --dry-run before touching service (REL-02)
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 $dryOut = & $Exe "@$ConfSafe" --dry-run 2>&1
-if ($LASTEXITCODE -ne 0) {
+$dryCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($dryCode -ne 0) {
     $errText = ($dryOut | Select-Object -Last 8) -join "`n"
     throw "winws2 --dry-run validation failed:`n$errText"
 }
@@ -111,6 +116,7 @@ if ($ConfOnly) {
     exit 0
 }
 
+$ErrorActionPreference = "Continue"
 if ($ForceConflicts) {
     $Conflicts = @("zapret", "GoodByeDPI", "ByeDPI", "AmneziaVPN-service", "AmneziaVPNSplitTunnel", "HappService")
     foreach ($svc in $Conflicts) {
@@ -131,15 +137,18 @@ for ($i = 0; $i -lt 10; $i++) {
 Start-Sleep -Milliseconds 800
 
 $StartMode = if ($NoAutostart) { "demand" } else { "auto" }
-$BinPath = "`"$Exe`" @`"$ConfSafe`""
+$BinPath = "$ExeSafe @$ConfSafe"
 $null = & sc.exe query "win-dpi-bypass" 2>&1
 if ($LASTEXITCODE -eq 0) {
-    & sc.exe config "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= $StartMode | Out-Null
+    $scOut = & sc.exe config "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= $StartMode 2>&1
 } else {
-    & sc.exe create "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= $StartMode | Out-Null
+    $scOut = & sc.exe create "win-dpi-bypass" binPath= $BinPath DisplayName= "NR-BREAK DPI Bypass" start= $StartMode 2>&1
 }
-& sc.exe failure "win-dpi-bypass" reset= 60 actions= restart/5000/restart/5000/restart/5000 | Out-Null
-& sc.exe start "win-dpi-bypass" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "sc.exe create/config failed ($LASTEXITCODE): $($scOut -join ' ')"
+}
+& sc.exe failure "win-dpi-bypass" reset= 60 actions= restart/5000/restart/5000/restart/5000 2>&1 | Out-Null
+& sc.exe start "win-dpi-bypass" 2>&1 | Out-Null
 
 $Started = $false
 for ($i = 0; $i -lt 10; $i++) {
