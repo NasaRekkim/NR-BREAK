@@ -38,16 +38,16 @@ try {
     $LatestTag = $null
 }
 
-$AutoList = Join-Path $Root "lists\domains-auto.txt"
-$AutoBackup = Join-Path $env:TEMP "win-dpi-bypass-domains-auto.bak"
-if (Test-Path $AutoList) {
-    Copy-Item -Force $AutoList $AutoBackup
-}
-
-$ExportCfg = Join-Path $Root "logs-export.path"
-$ExportBackup = Join-Path $env:TEMP "win-dpi-bypass-logs-export.bak"
-if (Test-Path $ExportCfg) {
-    Copy-Item -Force $ExportCfg $ExportBackup
+$PreserveFiles = @(
+    @{ Rel = "lists\domains-auto.txt"; Bak = "win-dpi-bypass-domains-auto.bak" },
+    @{ Rel = "lists\user-bypass.txt"; Bak = "win-dpi-bypass-user-bypass.bak" },
+    @{ Rel = "lists\user-exclude.txt"; Bak = "win-dpi-bypass-user-exclude.bak" },
+    @{ Rel = "logs-export.path"; Bak = "win-dpi-bypass-logs-export.bak" }
+)
+foreach ($pf in $PreserveFiles) {
+    $src = Join-Path $Root $pf.Rel
+    $bak = Join-Path $env:TEMP $pf.Bak
+    if (Test-Path $src) { Copy-Item -Force $src $bak }
 }
 
 $ServiceName = "win-dpi-bypass"
@@ -125,13 +125,13 @@ try {
     Write-UpdateLog "[ERROR] Update failed: $($_.Exception.Message)"
     throw
 } finally {
-    if (Test-Path $AutoBackup) {
-        Copy-Item -Force $AutoBackup $AutoList
-        Remove-Item -Force $AutoBackup
-    }
-    if (Test-Path $ExportBackup) {
-        Copy-Item -Force $ExportBackup $ExportCfg
-        Remove-Item -Force $ExportBackup
+    foreach ($pf in $PreserveFiles) {
+        $dst = Join-Path $Root $pf.Rel
+        $bak = Join-Path $env:TEMP $pf.Bak
+        if (Test-Path $bak) {
+            Copy-Item -Force $bak $dst
+            Remove-Item -Force $bak
+        }
     }
     if ($WasRunning) {
         Write-UpdateLog "[INFO] Reinstalling and starting service $ServiceName..."

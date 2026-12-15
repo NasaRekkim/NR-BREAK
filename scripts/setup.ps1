@@ -1,3 +1,7 @@
+param(
+    [switch]$AddDefenderExclusion
+)
+
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
@@ -8,11 +12,11 @@ if (-not (Test-Path $Winws) -or -not (Test-Path $Sys)) {
     throw "Missing bin\win\winws2.exe or WinDivert64.sys"
 }
 
-try {
+if ($AddDefenderExclusion) {
     Add-MpPreference -ExclusionPath $Root -ErrorAction Stop
     Write-Host "Added Windows Defender exclusion: $Root"
-} catch {
-    Write-Host "Skipped Defender exclusion (run as Admin if needed)."
+} else {
+    Write-Host "Defender exclusion skipped (pass -AddDefenderExclusion to opt in)."
 }
 
-Write-Host "Ready. Run run-smart.bat as Administrator."
+Write-Host "Ready. Run service-install.bat or NR-BREAK.exe as Administrator."

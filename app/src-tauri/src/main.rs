@@ -12,10 +12,28 @@ use tauri::{Manager, WindowEvent};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+const ALLOWED_URLS: &[&str] = &[
+    "https://github.com/NasaRekkim/NR-BREAK",
+    "https://github.com/NasaRekkim/NR-BREAK/releases/latest",
+    "https://pay.cloudtips.ru/p/6be13391",
+];
+
+const CONFLICT_SERVICES: &[&str] = &[
+    "zapret",
+    "GoodByeDPI",
+    "ByeDPI",
+    "AmneziaVPN-service",
+    "AmneziaVPNSplitTunnel",
+    "HappService",
+];
+
 #[derive(Serialize)]
 struct Status {
     dpi_running: bool,
-    gateway_running: bool,
+    autostart: bool,
+    gateway_state: String,
+    version: String,
+    spotify_proxy: String,
 }
 
 #[derive(Serialize)]
@@ -44,148 +62,211 @@ fn is_service_running() -> bool {
     false
 }
 
-fn service_matches_root(root: &PathBuf) -> bool {
-    let conf = root.join("winws2.conf");
-    if !conf.exists() {
-        return false;
-    }
+fn is_service_autostart() -> bool {
     let out = Command::new("sc.exe")
         .args(["qc", "win-dpi-bypass"])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
     if let Ok(o) = out {
         if o.status.success() {
-            let s = String::from_utf8_lossy(&o.stdout).to_lowercase();
-            let root_s = root.to_string_lossy().to_lowercase();
-            return s.contains(&root_s);
+            let s = String::from_utf8_lossy(&o.stdout);
+            return s.contains("AUTO_START");
         }
     }
-    false
+    true
 }
 
-fn is_gateway_running() -> bool {
-    let out = Command::new("tasklist")
-        .args(["/FI", "IMAGENAME eq tor.exe"])
+fn kill_own_processes(root: &PathBuf, names: &[&str]) {
+    let root_esc = root.to_string_lossy().replace('\'', "''");
+    let joined = names
+        .iter()
+        .map(|n| format!("'{}'", n))
+        .collect::<Vec<_>>()
+        .join(",");
+    let ps = format!(
+        "Get-Process -Name {} -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{}*' }} | Stop-Process -Force -ErrorAction SilentlyContinue",
+        joined, root_esc
+    );
+    let _ = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+}
+
+fn is_own_tor_running(root: &PathBuf) -> bool {
+    let tor_exe = root.join("_cache").join("tor").join("tor").join("tor.exe");
+    let tor_esc = tor_exe.to_string_lossy().replace('\'', "''");
+    let ps = format!(
+        "if (Get-Process -Name tor -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }}) {{ 'YES' }}",
+        tor_esc
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &ps])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
     if let Ok(o) = out {
-        let s = String::from_utf8_lossy(&o.stdout);
-        return s.to_lowercase().contains("tor.exe");
+        return String::from_utf8_lossy(&o.stdout).contains("YES");
     }
     false
 }
 
-#[tauri::command]
-fn get_status() -> Status {
-    Status {
-        dpi_running: is_service_running(),
-        gateway_running: is_gateway_running(),
+fn get_gateway_state(root: &PathBuf) -> String {
+    let log_path = root.join("_cache").join("tor").join("tor.log");
+    if is_own_tor_running(root) {
+        if let Ok(content) = fs::read_to_string(&log_path) {
+            if content.contains("Bootstrapped 100%") {
+                return "ready".to_string();
+            }
+        }
+        return "bootstrapping".to_string();
     }
+    if let Ok(content) = fs::read_to_string(&log_path) {
+        if content.contains("[err]") && !content.contains("Bootstrapped 100%") {
+            return "error".to_string();
+        }
+    }
+    "stopped".to_string()
 }
 
-fn cleanup_conflicts() {
-    for svc in [
-        "zapret",
-        "GoodByeDPI",
-        "ByeDPI",
-        "AmneziaVPN-service",
-        "AmneziaVPNSplitTunnel",
-        "HappService",
-        "WinDivert",
-    ] {
-        let _ = Command::new("sc.exe")
-            .args(["stop", svc])
+fn read_spotify_proxy() -> String {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let prefs = PathBuf::from(appdata).join("Spotify").join("prefs");
+        if let Ok(raw) = fs::read_to_string(prefs) {
+            let mut mode_four = false;
+            let mut addr = String::new();
+            for line in raw.lines() {
+                if line.trim() == "network.proxy.mode=4" {
+                    mode_four = true;
+                }
+                if let Some(rest) = line.strip_prefix("network.proxy.addr=\"") {
+                    if let Some(px) = rest.strip_suffix("@socks5\"") {
+                        addr = px.to_string();
+                    }
+                }
+            }
+            if mode_four && !addr.is_empty() {
+                return addr;
+            }
+        }
+    }
+    String::new()
+}
+
+fn find_running_conflicts() -> Vec<String> {
+    let mut running = Vec::new();
+    for svc in CONFLICT_SERVICES {
+        if let Ok(o) = Command::new("sc.exe")
+            .args(["query", svc])
             .creation_flags(CREATE_NO_WINDOW)
-            .output();
+            .output()
+        {
+            if String::from_utf8_lossy(&o.stdout).contains("RUNNING") {
+                running.push((*svc).to_string());
+            }
+        }
     }
-    for proc_name in ["winws.exe", "winws2.exe", "goodbyedpi.exe"] {
-        let _ = Command::new("taskkill.exe")
-            .args(["/F", "/IM", proc_name])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-    }
-}
-
-fn maybe_refresh_spotify_proxy(root: &PathBuf) {
-    let script = root.join("scripts").join("spotify-proxy.ps1");
-    if script.exists() {
-        let root_clone = root.clone();
-        std::thread::spawn(move || {
-            let _ = Command::new("powershell.exe")
-                .args([
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    script.to_string_lossy().as_ref(),
-                    "-IfNeeded",
-                ])
-                .current_dir(&root_clone)
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
-        });
-    }
+    running
 }
 
 #[tauri::command]
-async fn toggle_dpi() -> Result<bool, String> {
+async fn get_status() -> Status {
     tauri::async_runtime::spawn_blocking(|| {
+        let root = app_root();
+        Status {
+            dpi_running: is_service_running(),
+            autostart: is_service_autostart(),
+            gateway_state: get_gateway_state(&root),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            spotify_proxy: read_spotify_proxy(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| Status {
+        dpi_running: false,
+        autostart: true,
+        gateway_state: "stopped".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        spotify_proxy: String::new(),
+    })
+}
+
+#[tauri::command]
+async fn toggle_dpi(stop_conflicts: bool, autostart: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let root = app_root();
         if is_service_running() {
             let _ = Command::new("sc.exe")
                 .args(["stop", "win-dpi-bypass"])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
-            let _ = Command::new("taskkill.exe")
-                .args(["/F", "/IM", "winws2.exe"])
+            let _ = Command::new("sc.exe")
+                .args(["config", "win-dpi-bypass", "start=", "demand"])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
+            kill_own_processes(&root, &["winws2"]);
             let _ = Command::new("sc.exe")
                 .args(["stop", "WinDivert"])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
             Ok(false)
         } else {
-            cleanup_conflicts();
-            std::thread::sleep(Duration::from_millis(600));
-
-            if service_matches_root(&root) {
-                let start_res = Command::new("sc.exe")
-                    .args(["start", "win-dpi-bypass"])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .output();
-                if let Ok(o) = start_res {
-                    if o.status.success() {
-                        std::thread::sleep(Duration::from_millis(1200));
-                        if is_service_running() {
-                            maybe_refresh_spotify_proxy(&root);
-                            return Ok(true);
-                        }
-                    }
-                }
+            let conflicts = find_running_conflicts();
+            if !conflicts.is_empty() && !stop_conflicts {
+                return Err(format!("CONFLICTS:{}", conflicts.join(", ")));
             }
 
             let install_ps1 = root.join("scripts").join("install-service.ps1");
-            if install_ps1.exists() {
-                let _ = Command::new("powershell.exe")
-                    .args([
-                        "-NoProfile",
-                        "-ExecutionPolicy",
-                        "Bypass",
-                        "-File",
-                        install_ps1.to_string_lossy().as_ref(),
-                    ])
-                    .current_dir(&root)
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .output();
-                std::thread::sleep(Duration::from_millis(1200));
+            if !install_ps1.exists() {
+                return Err("Не найден scripts/install-service.ps1".to_string());
             }
-            let running = is_service_running();
-            if running {
-                maybe_refresh_spotify_proxy(&root);
+
+            let mut args = vec![
+                "-NoProfile".to_string(),
+                "-ExecutionPolicy".to_string(),
+                "Bypass".to_string(),
+                "-File".to_string(),
+                install_ps1.to_string_lossy().to_string(),
+            ];
+            if !autostart {
+                args.push("-NoAutostart".to_string());
             }
-            Ok(running)
+            if stop_conflicts {
+                args.push("-ForceConflicts".to_string());
+            }
+
+            let out = Command::new("powershell.exe")
+                .args(&args)
+                .current_dir(&root)
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| e.to_string())?;
+
+            if is_service_running() {
+                Ok(true)
+            } else {
+                let err = String::from_utf8_lossy(&out.stderr);
+                let msg = err
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("Не удалось запустить службу (проверьте logs\\)")
+                    .to_string();
+                Err(msg)
+            }
         }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn set_autostart(enable: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mode = if enable { "auto" } else { "demand" };
+        let _ = Command::new("sc.exe")
+            .args(["config", "win-dpi-bypass", "start=", mode])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        Ok(is_service_autostart())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -210,6 +291,8 @@ fn build_torrc(tor_dir: &PathBuf) -> String {
         "NumEntryGuards 3".to_string(),
         "CircuitBuildTimeout 15".to_string(),
         "LearnCircuitBuildTimeout 0".to_string(),
+        "WarnUnsafeSocks 0".to_string(),
+        "SafeLogging 1".to_string(),
         "UseBridges 1".to_string(),
         "Log notice file tor.log".to_string(),
         format!("ClientTransportPlugin snowflake exec {}", snowflake_rel),
@@ -221,27 +304,25 @@ fn build_torrc(tor_dir: &PathBuf) -> String {
 }
 
 #[tauri::command]
-async fn set_gateway(enable: bool) -> Result<bool, String> {
+async fn set_gateway(enable: bool) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = app_root();
         if !enable {
-            for proc_name in ["tor.exe", "lyrebird.exe", "snowflake-client.exe"] {
-                let _ = Command::new("taskkill.exe")
-                    .args(["/F", "/IM", proc_name])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .output();
-            }
-            return Ok(false);
+            let tor_dir = root.join("_cache").join("tor");
+            kill_own_processes(&tor_dir, &["tor", "lyrebird", "snowflake-client"]);
+            return Ok("stopped".to_string());
         }
 
-        if is_gateway_running() {
-            return Ok(true);
+        if is_own_tor_running(&root) {
+            return Ok(get_gateway_state(&root));
         }
 
         let tor_dir = root.join("_cache").join("tor");
         let tor_exe = tor_dir.join("tor").join("tor.exe");
 
         if tor_exe.exists() {
+            let log_path = tor_dir.join("tor.log");
+            let _ = fs::remove_file(&log_path);
             let torrc_path = tor_dir.join("torrc");
             let torrc = build_torrc(&tor_dir);
             let _ = fs::write(&torrc_path, torrc);
@@ -251,26 +332,55 @@ async fn set_gateway(enable: bool) -> Result<bool, String> {
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn();
             std::thread::sleep(Duration::from_millis(600));
-            return Ok(is_gateway_running());
+            return Ok(get_gateway_state(&root));
         }
 
-        // First-run download via gateway.ps1 if tor.exe is not yet downloaded
         let script = root.join("scripts").join("gateway.ps1");
         if script.exists() {
-            let script_str = script.to_string_lossy();
-            let _ = Command::new("powershell.exe")
+            let out = Command::new("powershell.exe")
                 .args([
                     "-NoProfile",
                     "-ExecutionPolicy",
                     "Bypass",
                     "-File",
-                    script_str.as_ref(),
+                    script.to_string_lossy().as_ref(),
                 ])
                 .current_dir(&root)
                 .creation_flags(CREATE_NO_WINDOW)
-                .output();
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr);
+                return Err(err.lines().next().unwrap_or("Ошибка запуска Tor").to_string());
+            }
         }
-        Ok(is_gateway_running())
+        Ok(get_gateway_state(&root))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn test_gateway() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let out = Command::new("curl.exe")
+            .args([
+                "-s",
+                "--socks5-hostname",
+                "127.0.0.1:9050",
+                "--max-time",
+                "8",
+                "https://api.ipify.org",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        let ip = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !ip.is_empty() && ip.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            Ok(ip)
+        } else {
+            Err("Шлюз ещё подключается или недоступен".to_string())
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -296,7 +406,13 @@ async fn run_check() -> Vec<CheckItem> {
             .iter()
             .map(|(name, url)| {
                 let start = Instant::now();
-                let ok = client.get(*url).send().is_ok();
+                let ok = match client.get(*url).send() {
+                    Ok(resp) => {
+                        let code = resp.status().as_u16();
+                        code < 400 || (*name == "PUBG" && code == 404)
+                    }
+                    Err(_) => false,
+                };
                 CheckItem {
                     name: name.to_string(),
                     ok,
@@ -309,52 +425,93 @@ async fn run_check() -> Vec<CheckItem> {
     .unwrap_or_default()
 }
 
-#[tauri::command]
-async fn setup_spotify_proxy() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let root = app_root();
-        let script = root.join("scripts").join("spotify-proxy.ps1");
-        if !script.exists() {
-            return Err("Скрипт spotify-proxy.ps1 не найден".to_string());
-        }
-        let out = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                script.to_string_lossy().as_ref(),
-            ])
-            .current_dir(&root)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| e.to_string())?;
+fn run_spotify_script(disable: bool) -> Result<String, String> {
+    let root = app_root();
+    let script = root.join("scripts").join("spotify-proxy.ps1");
+    if !script.exists() {
+        return Err("Скрипт spotify-proxy.ps1 не найден".to_string());
+    }
+    let mut args = vec![
+        "-NoProfile".to_string(),
+        "-ExecutionPolicy".to_string(),
+        "Bypass".to_string(),
+        "-File".to_string(),
+        script.to_string_lossy().to_string(),
+    ];
+    if disable {
+        args.push("-Disable".to_string());
+    }
+    let out = Command::new("powershell.exe")
+        .args(&args)
+        .current_dir(&root)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| e.to_string())?;
 
+    if out.status.success() {
         let stdout = String::from_utf8_lossy(&out.stdout);
         for line in stdout.lines() {
             if let Some(px) = line.strip_prefix("PROXY=") {
                 return Ok(px.trim().to_string());
             }
         }
-        if out.status.success() {
-            Ok("обновлён".to_string())
-        } else {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            Err(stderr.lines().next().unwrap_or("Не найден рабочий прокси").to_string())
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        Ok(String::new())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        Err(stderr
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("Не найден рабочий прокси")
+            .to_string())
+    }
 }
 
 #[tauri::command]
-fn open_url(url: String) {
-    if url.starts_with("https://") {
-        let _ = Command::new("cmd.exe")
-            .args(["/C", "start", "", &url])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+async fn setup_spotify_proxy() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| run_spotify_script(false))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn disable_spotify_proxy() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| run_spotify_script(true))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !ALLOWED_URLS.contains(&url.as_str()) {
+        return Err("URL not allowed".to_string());
     }
+    Command::new("explorer.exe")
+        .arg(&url)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_logs() -> Result<(), String> {
+    let logs = app_root().join("logs");
+    let _ = fs::create_dir_all(&logs);
+    Command::new("explorer.exe")
+        .arg(logs.to_string_lossy().as_ref())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn parse_semver(s: &str) -> Option<(u64, u64, u64)> {
+    let clean = s.trim().trim_start_matches('v');
+    let mut parts = clean.split('.');
+    let maj = parts.next()?.parse().ok()?;
+    let min = parts.next()?.parse().ok()?;
+    let pat = parts.next()?.split('-').next()?.parse().ok()?;
+    Some((maj, min, pat))
 }
 
 #[tauri::command]
@@ -372,8 +529,9 @@ async fn check_update() -> Option<String> {
             .json()
             .ok()?;
         let tag = resp.get("tag_name")?.as_str()?.to_string();
-        let current = format!("v{}", env!("CARGO_PKG_VERSION"));
-        if tag != current {
+        let remote = parse_semver(&tag)?;
+        let local = parse_semver(env!("CARGO_PKG_VERSION"))?;
+        if remote > local {
             Some(tag)
         } else {
             None
@@ -431,9 +589,21 @@ fn main() {
     if !ensure_admin() {
         return;
     }
+    let start_minimized = std::env::args().any(|a| a == "--minimized");
     tauri::Builder::default()
-        .setup(|app| {
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .setup(move |app| {
             ensure_start_menu_shortcut();
+            if start_minimized {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             let show_i = MenuItemBuilder::with_id("show", "Открыть NR-BREAK").build(app)?;
             let quit_i = MenuItemBuilder::with_id("quit", "Выход").build(app)?;
             let menu = MenuBuilder::new(app).items(&[&show_i, &quit_i]).build()?;
@@ -482,10 +652,14 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_status,
             toggle_dpi,
+            set_autostart,
             set_gateway,
+            test_gateway,
             run_check,
             setup_spotify_proxy,
+            disable_spotify_proxy,
             open_url,
+            open_logs,
             check_update
         ])
         .run(tauri::generate_context!())

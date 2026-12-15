@@ -13,6 +13,7 @@
       --muted: #8b949e;
       --accent: #3b82f6;
       --green: #10b981;
+      --yellow: #f59e0b;
       --red: #ef4444;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -24,7 +25,7 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 24px;
+      padding: 20px;
       overflow: hidden;
     }
     header {
@@ -40,17 +41,17 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 16px;
-      margin: 10px 0;
+      gap: 12px;
+      margin: 6px 0;
     }
     .power-btn {
-      width: 156px;
-      height: 156px;
+      width: 144px;
+      height: 144px;
       border-radius: 50%;
       border: 3px solid var(--border);
       background: linear-gradient(145deg, #161d2b, #0f141e);
       color: var(--text);
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: 1px;
       cursor: pointer;
@@ -58,7 +59,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 10px;
+      gap: 8px;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255,255,255,0.05);
       transition: all 0.25s ease;
     }
@@ -68,34 +69,39 @@
       box-shadow: 0 0 36px rgba(16, 185, 129, 0.28), inset 0 0 20px rgba(16, 185, 129, 0.1);
     }
     .power-btn.busy { opacity: 0.7; cursor: wait; }
-    .power-icon { font-size: 36px; line-height: 1; }
-    .status-text { font-size: 14px; color: var(--muted); }
+    .power-icon { font-size: 34px; line-height: 1; }
+    .status-text { font-size: 13px; color: var(--muted); text-align: center; }
     .status-text.on { color: var(--green); font-weight: 500; }
+    .status-text.err { color: var(--red); }
 
-    .cards { display: flex; flex-direction: column; gap: 10px; }
+    .cards { display: flex; flex-direction: column; gap: 8px; }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 12px 14px;
+      padding: 10px 12px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
-    .card-info { display: flex; flex-direction: column; gap: 2px; }
+    .card-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .card-title { font-size: 13px; font-weight: 600; }
-    .card-sub { font-size: 11px; color: var(--muted); }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+    .card-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
     .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.boot { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    .dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
 
-    .switch { position: relative; width: 40px; height: 22px; }
+    .controls-row { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .switch { position: relative; width: 38px; height: 20px; flex-shrink: 0; }
     .switch input { opacity: 0; width: 0; height: 0; }
     .slider {
       position: absolute; cursor: pointer; inset: 0;
-      background: #252f42; border-radius: 22px; transition: 0.2s;
+      background: #252f42; border-radius: 20px; transition: 0.2s;
     }
     .slider:before {
-      content: ""; position: absolute; height: 16px; width: 16px;
+      content: ""; position: absolute; height: 14px; width: 14px;
       left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.2s;
     }
     input:checked + .slider { background: var(--accent); }
@@ -103,11 +109,22 @@
 
     .mini-btn {
       background: #1d2638; border: 1px solid var(--border); color: var(--text);
-      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 500;
+      padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: 500;
       transition: 0.2s;
     }
     .mini-btn:hover { border-color: var(--accent); color: #fff; }
     .mini-btn:disabled { opacity: 0.5; cursor: wait; }
+
+    #checkBar {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      min-height: 18px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
 
     footer {
       display: flex;
@@ -117,7 +134,7 @@
       color: var(--muted);
     }
     .link-btn {
-      background: none; border: none; color: var(--accent); cursor: pointer; font-size: 12px;
+      background: none; border: none; color: var(--accent); cursor: pointer; font-size: 11px;
     }
     .link-btn:hover { text-decoration: underline; }
   </style>
@@ -125,11 +142,11 @@
 <body>
   <header>
     <div class="brand">NR-<span>BREAK</span></div>
-    <div class="version">NR-BREAK v1.2.14</div>
+    <div id="appVersion" class="version">NR-BREAK</div>
   </header>
 
   <div class="center-wrap">
-    <button id="powerBtn" class="power-btn" onclick="toggleBypass()">
+    <button id="powerBtn" class="power-btn">
       <div class="power-icon">⏻</div>
       <div id="powerLabel">ПОДКЛЮЧИТЬ</div>
     </button>
@@ -140,152 +157,55 @@
     <div class="card">
       <div class="card-info">
         <div class="card-title">DPI-обход (winws2)</div>
-        <div class="card-sub">YouTube, Discord, Steam, PUBG</div>
+        <div class="card-sub">Запускать службу вместе с Windows</div>
       </div>
-      <div id="dpiDot" class="dot"></div>
+      <div class="controls-row">
+        <div id="dpiDot" class="dot"></div>
+        <label class="switch" title="Автозапуск с Windows">
+          <input type="checkbox" id="autostartToggle" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
     </div>
 
     <div class="card">
       <div class="card-info">
         <div class="card-title">Шлюз (127.0.0.1:9050)</div>
-        <div class="card-sub">Tor + Snowflake (lyrebird) для Telegram / Geo-IP</div>
+        <div id="gwSub" class="card-sub">Tor + Snowflake для Telegram / Geo-IP</div>
       </div>
-      <label class="switch">
-        <input type="checkbox" id="gwToggle" onchange="toggleGateway()" />
-        <span class="slider"></span>
-      </label>
+      <div class="controls-row">
+        <div id="gwDot" class="dot"></div>
+        <button id="gwTestBtn" class="mini-btn" title="Проверить внешний IP шлюза">IP</button>
+        <label class="switch">
+          <input type="checkbox" id="gwToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
     </div>
 
     <div class="card">
       <div class="card-info">
-        <div class="card-title">Spotify без VPN</div>
-        <div class="card-sub">Автоподбор бесплатного SOCKS5-прокси</div>
+        <div class="card-title">Spotify без VPN (эксперимент)</div>
+        <div id="spotifySub" class="card-sub">Публичный SOCKS5 · выключено</div>
       </div>
-      <button id="spotifyBtn" class="mini-btn" onclick="setupSpotify()">Найти</button>
+      <div class="controls-row">
+        <button id="spotifyBtn" class="mini-btn">Найти</button>
+        <button id="spotifyOffBtn" class="mini-btn">Откл.</button>
+      </div>
     </div>
   </div>
 
-  <div id="checkBar" style="font-size:11px; color:var(--muted); text-align:center; min-height:16px;"></div>
+  <div id="checkBar"></div>
 
   <footer>
-    <span>Можно закрыть окно — служба останется в фоне</span>
-    <div style="display:flex; gap:10px;">
-      <button class="link-btn" onclick="runCheck()">Тест</button>
-      <button class="link-btn" onclick="refreshStatus()">Обновить</button>
+    <span>Можно закрыть в трей</span>
+    <div class="controls-row">
+      <button id="checkBtn" class="link-btn">Тест</button>
+      <button id="logsBtn" class="link-btn">Логи</button>
+      <button id="refreshBtn" class="link-btn">Обновить</button>
     </div>
   </footer>
 
-  <script>
-    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
-
-    async function refreshStatus() {
-      if (!invoke) return;
-      try {
-        const st = await invoke('get_status');
-        const btn = document.getElementById('powerBtn');
-        const lbl = document.getElementById('powerLabel');
-        const txt = document.getElementById('statusText');
-        const dot = document.getElementById('dpiDot');
-        const gw = document.getElementById('gwToggle');
-
-        txt.style.color = '';
-        if (st.dpi_running) {
-          btn.classList.add('active');
-          lbl.textContent = 'ОТКЛЮЧИТЬ';
-          txt.textContent = 'Защита активна (фоновая служба)';
-          txt.classList.add('on');
-          dot.classList.add('on');
-        } else {
-          btn.classList.remove('active');
-          lbl.textContent = 'ПОДКЛЮЧИТЬ';
-          txt.textContent = 'Защита отключена';
-          txt.classList.remove('on');
-          dot.classList.remove('on');
-        }
-        gw.checked = st.gateway_running;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    async function toggleBypass() {
-      if (!invoke) return;
-      const btn = document.getElementById('powerBtn');
-      const wasActive = btn.classList.contains('active');
-      btn.classList.add('busy');
-      try {
-        const running = await invoke('toggle_dpi');
-        await refreshStatus();
-        if (!wasActive && !running) {
-          const txt = document.getElementById('statusText');
-          txt.textContent = 'Ошибка: закройте античит или другой VPN';
-          txt.style.color = 'var(--red)';
-        }
-      } finally {
-        btn.classList.remove('busy');
-      }
-    }
-
-    async function toggleGateway() {
-      if (!invoke) return;
-      const gw = document.getElementById('gwToggle');
-      const checked = gw.checked;
-      const bar = document.getElementById('checkBar');
-      gw.disabled = true;
-      if (checked) bar.textContent = 'Запуск шлюза (при первом запуске скачивается Tor)...';
-      try {
-        await invoke('set_gateway', { enable: checked });
-        await refreshStatus();
-      } finally {
-        gw.disabled = false;
-        if (bar.textContent.startsWith('Запуск')) bar.textContent = '';
-      }
-    }
-
-    async function setupSpotify() {
-      if (!invoke) return;
-      const btn = document.getElementById('spotifyBtn');
-      const bar = document.getElementById('checkBar');
-      btn.disabled = true;
-      btn.textContent = 'Поиск...';
-      bar.textContent = 'Ищу быстрый бесплатный прокси для Spotify...';
-      try {
-        const px = await invoke('setup_spotify_proxy');
-        bar.innerHTML = `<span style="color:var(--green);">Spotify прокси: ${px} (откройте Spotify)</span>`;
-      } catch (e) {
-        bar.innerHTML = `<span style="color:var(--red);">Spotify: ${e}</span>`;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Найти';
-      }
-    }
-
-    async function runCheck() {
-      if (!invoke) return;
-      const bar = document.getElementById('checkBar');
-      bar.textContent = 'Проверка сервисов...';
-      try {
-        const res = await invoke('run_check');
-        bar.innerHTML = res.map(i =>
-          `<span style="color:${i.ok ? 'var(--green)' : 'var(--red)'}; margin:0 4px;">${i.name} ${i.ok ? i.ms + 'ms' : 'FAIL'}</span>`
-        ).join('');
-      } catch (e) {
-        bar.textContent = 'Ошибка проверки';
-      }
-    }
-
-    window.addEventListener('DOMContentLoaded', () => {
-      refreshStatus();
-      setInterval(refreshStatus, 4000);
-      if (invoke) {
-        invoke('check_update').then(tag => {
-          if (tag) {
-            const bar = document.getElementById('checkBar');
-            bar.innerHTML = `<button class="link-btn" style="font-size:11px;" onclick="invoke('open_url', { url: 'https://github.com/NasaRekkim/NR-BREAK/releases/latest' })">Доступно обновление ${tag} — скачать на GitHub ↗</button>`;
-          }
-        }).catch(() => {});
-      }
-    });
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>
