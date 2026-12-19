@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NR-BREAK</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131822;
+      --border: #1e2636;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at top center, #131c2e 0%, var(--bg) 70%);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
+    .brand span { color: var(--accent); }
+    .version { font-size: 12px; color: var(--muted); background: var(--card); padding: 4px 10px; border-radius: 12px; border: 1px solid var(--border); }
+
+    .center-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      margin: 6px 0;
+    }
+    .power-btn {
+      width: 144px;
+      height: 144px;
+      border-radius: 50%;
+      border: 3px solid var(--border);
+      background: linear-gradient(145deg, #161d2b, #0f141e);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255,255,255,0.05);
+      transition: all 0.25s ease;
+    }
+    .power-btn:hover { transform: scale(1.03); border-color: var(--accent); }
+    .power-btn.active {
+      border-color: var(--green);
+      box-shadow: 0 0 36px rgba(16, 185, 129, 0.28), inset 0 0 20px rgba(16, 185, 129, 0.1);
+    }
+    .power-btn.busy { opacity: 0.7; cursor: wait; }
+    .power-icon { font-size: 34px; line-height: 1; }
+    .status-text { font-size: 13px; color: var(--muted); text-align: center; }
+    .status-text.on { color: var(--green); font-weight: 500; }
+    .status-text.err { color: var(--red); }
+
+    .cards { display: flex; flex-direction: column; gap: 8px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .card-title { font-size: 13px; font-weight: 600; }
+    .card-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.boot { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    .dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+    .controls-row { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .switch { position: relative; width: 38px; height: 20px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: #252f42; border-radius: 20px; transition: 0.2s;
+    }
+    .slider:before {
+      content: ""; position: absolute; height: 14px; width: 14px;
+      left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.2s;
+    }
+    input:checked + .slider { background: var(--accent); }
+    input:checked + .slider:before { transform: translateX(18px); }
+
+    .mini-btn {
+      background: #1d2638; border: 1px solid var(--border); color: var(--text);
+      padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: 500;
+      transition: 0.2s;
+    }
+    .mini-btn:hover { border-color: var(--accent); color: #fff; }
+    .mini-btn:disabled { opacity: 0.5; cursor: wait; }
+
+    #checkBar {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      min-height: 18px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .link-btn {
+      background: none; border: none; color: var(--accent); cursor: pointer; font-size: 11px;
+    }
+    .link-btn:hover { text-decoration: underline; }
+
+    .hidden { display: none !important; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 9, 14, 0.78);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 340px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .modal-body {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .modal-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      transition: 0.15s;
+    }
+    .modal-btn.secondary {
+      background: #1d2638;
+      color: var(--text);
+    }
+    .modal-btn.secondary:hover { border-color: var(--muted); }
+    .modal-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .modal-btn.primary:hover { filter: brightness(1.1); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">NR-<span>BREAK</span></div>
+    <div id="appVersion" class="version">NR-BREAK</div>
+  </header>
+
+  <div class="center-wrap">
+    <button id="powerBtn" class="power-btn">
+      <div class="power-icon">⏻</div>
+      <div id="powerLabel">ПОДКЛЮЧИТЬ</div>
+    </button>
+    <div id="statusText" class="status-text">Защита отключена</div>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="card-info">
+        <div class="card-title">DPI-обход (winws2)</div>
+        <div class="card-sub">Запускать службу вместе с Windows</div>
+      </div>
+      <div class="controls-row">
+        <div id="dpiDot" class="dot"></div>
+        <label class="switch" title="Автозапуск с Windows">
+          <input type="checkbox" id="autostartToggle" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-info">
+        <div class="card-title">Шлюз (127.0.0.1:9050)</div>
+        <div id="gwSub" class="card-sub">Tor + Snowflake для Telegram / Geo-IP</div>
+      </div>
+      <div class="controls-row">
+        <div id="gwDot" class="dot"></div>
+        <button id="gwTestBtn" class="mini-btn" title="Проверить внешний IP шлюза">IP</button>
+        <label class="switch">
+          <input type="checkbox" id="gwToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-info">
+        <div class="card-title">Spotify без VPN (эксперимент)</div>
+        <div id="spotifySub" class="card-sub">Публичный SOCKS5 · выключено</div>
+      </div>
+      <div class="controls-row">
+        <button id="spotifyBtn" class="mini-btn">Найти</button>
+        <button id="spotifyOffBtn" class="mini-btn">Откл.</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="checkBar"></div>
+
+  <footer>
+    <span>Можно закрыть в трей</span>
+    <div class="controls-row">
+      <button id="checkBtn" class="link-btn">Тест</button>
+      <button id="logsBtn" class="link-btn">Логи</button>
+      <button id="refreshBtn" class="link-btn">Обновить</button>
+    </div>
+  </footer>
+
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card">
+      <div id="confirmTitle" class="modal-title">Подтверждение</div>
+      <div id="confirmMessage" class="modal-body"></div>
+      <div class="modal-actions">
+        <button id="confirmCancelBtn" class="modal-btn secondary">Отмена</button>
+        <button id="confirmOkBtn" class="modal-btn primary">Продолжить</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+# Add your custom domains to bypass (one per line). Preserved across updates.

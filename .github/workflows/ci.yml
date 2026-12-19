@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  lint-and-meta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check version consistency
+        run: |
+          VER=$(tr -d '\r\n' < VERSION)
+          CARGO_VER=$(grep -m1 '^version' app/src-tauri/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          TAURI_VER=$(grep -m1 '"version"' app/src-tauri/tauri.conf.json | sed -E 's/.*"version": "([^"]+)".*/\1/')
+          echo "VERSION=$VER Cargo=$CARGO_VER Tauri=$TAURI_VER"
+          test "$VER" = "$CARGO_VER"
+          test "$VER" = "$TAURI_VER"
+
+      - name: Shell syntax check (Keenetic)
+        run: |
+          for f in keenetic/*.sh; do
+            sh -n "$f"
+          done
+
+      - name: Check profile template
+        run: |
+          test -s config/profile.args
+          grep -q '{{ROOT}}/lists/user-bypass.txt' config/profile.args
+          grep -q '{{ROOT}}/lists/user-exclude.txt' config/profile.args
+
+  windows-verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Cargo fmt and clippy
+        working-directory: app/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy -- -D warnings
+
+      - name: PowerShell syntax check
+        shell: pwsh
+        run: |
+          Get-ChildItem scripts/*.ps1 | ForEach-Object {
+            $err = $null; $tok = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tok, [ref]$err)
+            if ($err.Count -gt 0) {
+              $err | ForEach-Object { Write-Error "$($_.Message) @ $($_.Extent.StartLineNumber)" }
+              exit 1
+            }
+          }
+
+      - name: Validate winws2 profile (--dry-run)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-service.ps1 -ConfOnly

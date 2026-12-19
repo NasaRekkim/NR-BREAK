@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NR-BREAK",
+  "version": "1.3.4",
+  "identifier": "com.nasarekkim.nrbreak",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    },
+    "resources": {
+      "../../bin/win": "bin/win",
+      "../../config": "config",
+      "../../lists": "lists",
+      "../../lua": "lua",
+      "../../files": "files",
+      "../../scripts": "scripts",
+      "../../service-install.bat": "service-install.bat",
+      "../../service-remove.bat": "service-remove.bat",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../../LICENSE": "LICENSE",
+      "../../VERSION": "VERSION"
+    }
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "title": "NR-BREAK",
+        "width": 380,
+        "height": 640,
+        "resizable": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://ipc.localhost"
+    }
+  }
+}

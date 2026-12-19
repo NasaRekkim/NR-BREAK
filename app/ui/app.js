@@ -1,0 +1,264 @@
+const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+
+function setCheckMessage(text, colorVar) {
+  const bar = document.getElementById('checkBar');
+  bar.textContent = '';
+  const span = document.createElement('span');
+  if (colorVar) span.style.color = colorVar;
+  span.textContent = text;
+  bar.appendChild(span);
+}
+
+async function refreshStatus() {
+  if (!invoke) return;
+  try {
+    const st = await invoke('get_status');
+    document.getElementById('appVersion').textContent = `NR-BREAK v${st.version}`;
+
+    const btn = document.getElementById('powerBtn');
+    const lbl = document.getElementById('powerLabel');
+    const txt = document.getElementById('statusText');
+    const dot = document.getElementById('dpiDot');
+
+    txt.classList.remove('on', 'err');
+    if (st.dpi_running) {
+      btn.classList.add('active');
+      lbl.textContent = 'ОТКЛЮЧИТЬ';
+      txt.textContent = 'Защита активна (фоновая служба)';
+      txt.classList.add('on');
+      dot.className = 'dot on';
+    } else {
+      btn.classList.remove('active');
+      lbl.textContent = 'ПОДКЛЮЧИТЬ';
+      txt.textContent = 'Защита отключена';
+      dot.className = 'dot';
+    }
+
+    document.getElementById('autostartToggle').checked = st.autostart;
+
+    const gw = document.getElementById('gwToggle');
+    const gwDot = document.getElementById('gwDot');
+    const gwSub = document.getElementById('gwSub');
+    if (st.gateway_state === 'ready') {
+      gw.checked = true;
+      gwDot.className = 'dot on';
+      gwSub.textContent = 'Готов · SOCKS5 127.0.0.1:9050';
+    } else if (st.gateway_state === 'bootstrapping') {
+      gw.checked = true;
+      gwDot.className = 'dot boot';
+      gwSub.textContent = 'Подключение к цепи Snowflake...';
+    } else if (st.gateway_state === 'error') {
+      gw.checked = false;
+      gwDot.className = 'dot err';
+      gwSub.textContent = 'Ошибка запуска Tor (см. логи)';
+    } else {
+      gw.checked = false;
+      gwDot.className = 'dot';
+      gwSub.textContent = 'Tor + Snowflake для Telegram / Geo-IP';
+    }
+
+    const spSub = document.getElementById('spotifySub');
+    if (st.spotify_proxy) {
+      spSub.textContent = `SOCKS5: ${st.spotify_proxy}`;
+    } else {
+      spSub.textContent = 'Публичный SOCKS5 · выключено';
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function showConfirm(title, message, okText = 'Продолжить') {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('confirmModal');
+    const titleEl = document.getElementById('confirmTitle');
+    const msgEl = document.getElementById('confirmMessage');
+    const okBtn = document.getElementById('confirmOkBtn');
+    const cancelBtn = document.getElementById('confirmCancelBtn');
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    okBtn.textContent = okText;
+    modal.classList.remove('hidden');
+
+    const cleanup = (result) => {
+      modal.classList.add('hidden');
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      modal.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      resolve(result);
+    };
+    const onOk = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
+    const onKey = (e) => { if (e.key === 'Escape') cleanup(false); };
+
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    modal.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+async function toggleBypass() {
+  if (!invoke) return;
+  const btn = document.getElementById('powerBtn');
+  const txt = document.getElementById('statusText');
+  const autostart = document.getElementById('autostartToggle').checked;
+  btn.classList.add('busy');
+  try {
+    await invoke('toggle_dpi', { stopConflicts: false, autostart });
+    await refreshStatus();
+  } catch (err) {
+    const msg = String(err || '');
+    if (msg.startsWith('CONFLICTS:')) {
+      const list = msg.slice('CONFLICTS:'.length);
+      const ok = await showConfirm(
+        'Конфликтующие службы',
+        `Обнаружены конфликтующие службы (${list}). Остановить их и включить NR-BREAK?`,
+        'Остановить и включить'
+      );
+      if (ok) {
+        try {
+          await invoke('toggle_dpi', { stopConflicts: true, autostart });
+          await refreshStatus();
+          return;
+        } catch (err2) {
+          txt.textContent = String(err2);
+          txt.classList.add('err');
+        }
+      }
+    } else {
+      txt.textContent = msg;
+      txt.classList.add('err');
+    }
+  } finally {
+    btn.classList.remove('busy');
+  }
+}
+
+async function toggleAutostart() {
+  if (!invoke) return;
+  const checked = document.getElementById('autostartToggle').checked;
+  await invoke('set_autostart', { enable: checked });
+}
+
+async function toggleGateway() {
+  if (!invoke) return;
+  const gw = document.getElementById('gwToggle');
+  const checked = gw.checked;
+  gw.disabled = true;
+  if (checked) setCheckMessage('Запуск шлюза (при первом запуске скачивается Tor)...');
+  try {
+    await invoke('set_gateway', { enable: checked });
+    await refreshStatus();
+    if (checked) setCheckMessage('');
+  } catch (e) {
+    setCheckMessage(`Шлюз: ${e}`, 'var(--red)');
+  } finally {
+    gw.disabled = false;
+  }
+}
+
+async function testGateway() {
+  if (!invoke) return;
+  const btn = document.getElementById('gwTestBtn');
+  btn.disabled = true;
+  setCheckMessage('Проверка шлюза 127.0.0.1:9050...');
+  try {
+    const ip = await invoke('test_gateway');
+    setCheckMessage(`Шлюз работает · Внешний IP: ${ip}`, 'var(--green)');
+  } catch (e) {
+    setCheckMessage(String(e), 'var(--red)');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function setupSpotify() {
+  if (!invoke) return;
+  const ok = await showConfirm(
+    'Spotify без VPN (эксперимент)',
+    'Скрипт подберёт случайный публичный SOCKS5-прокси и пропишет его в настройки Spotify.\n\nВладелец прокси сможет видеть ваш IP и метаданные Spotify. Перед запуском закройте Spotify.',
+    'Найти прокси'
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById('spotifyBtn');
+  btn.disabled = true;
+  btn.textContent = '...';
+  setCheckMessage('Поиск рабочего SOCKS5 для Spotify...');
+  try {
+    const px = await invoke('setup_spotify_proxy');
+    setCheckMessage(`Spotify прокси: ${px} (перезапустите Spotify)`, 'var(--green)');
+    await refreshStatus();
+  } catch (e) {
+    setCheckMessage(`Spotify: ${e}`, 'var(--red)');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Найти';
+  }
+}
+
+async function disableSpotify() {
+  if (!invoke) return;
+  try {
+    await invoke('disable_spotify_proxy');
+    setCheckMessage('Прокси для Spotify отключён', 'var(--muted)');
+    await refreshStatus();
+  } catch (e) {
+    setCheckMessage(`Spotify: ${e}`, 'var(--red)');
+  }
+}
+
+async function runCheck() {
+  if (!invoke) return;
+  setCheckMessage('Проверка сервисов...');
+  try {
+    const res = await invoke('run_check');
+    const bar = document.getElementById('checkBar');
+    bar.textContent = '';
+    for (const item of res) {
+      const span = document.createElement('span');
+      span.style.color = item.ok ? 'var(--green)' : 'var(--red)';
+      span.textContent = `${item.name} ${item.ok ? `${item.ms}ms` : 'FAIL'}`;
+      bar.appendChild(span);
+    }
+  } catch {
+    setCheckMessage('Ошибка проверки', 'var(--red)');
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('powerBtn').addEventListener('click', toggleBypass);
+  document.getElementById('autostartToggle').addEventListener('change', toggleAutostart);
+  document.getElementById('gwToggle').addEventListener('change', toggleGateway);
+  document.getElementById('gwTestBtn').addEventListener('click', testGateway);
+  document.getElementById('spotifyBtn').addEventListener('click', setupSpotify);
+  document.getElementById('spotifyOffBtn').addEventListener('click', disableSpotify);
+  document.getElementById('checkBtn').addEventListener('click', runCheck);
+  document.getElementById('logsBtn').addEventListener('click', () => invoke && invoke('open_logs'));
+  document.getElementById('refreshBtn').addEventListener('click', refreshStatus);
+
+  refreshStatus();
+  setInterval(() => {
+    if (!document.hidden) refreshStatus();
+  }, 6000);
+
+  if (invoke) {
+    invoke('check_update').then(tag => {
+      if (tag) {
+        const bar = document.getElementById('checkBar');
+        bar.textContent = '';
+        const btn = document.createElement('button');
+        btn.className = 'link-btn';
+        btn.textContent = `Доступно обновление ${tag} — скачать на GitHub ↗`;
+        btn.addEventListener('click', () => {
+          invoke('open_url', { url: 'https://github.com/NasaRekkim/NR-BREAK/releases/latest' });
+        });
+        bar.appendChild(btn);
+      }
+    }).catch(() => {});
+  }
+});

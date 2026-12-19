@@ -1,0 +1,85 @@
+# ==============================================================================
+# Game Voice Chat engines (VoIP), Launchers, Anti-Cheats & Game Platforms
+# ==============================================================================
+
+# --- In-Game Voice VoIP (Vivox) ---
+# Used by: PUBG, Rainbow Six Siege, Valorant, Apex Legends, Hunt: Showdown,
+# Rust, League of Legends, Escape from Tarkov: Arena, Blade & Soul
+vivox.com
+pubg.vivox.com
+r6s.vivox.com
+bns.vivox.com
+tarkov.vivox.com
+vxe1.vivox.com
+vxg1.vivox.com
+vxg2.vivox.com
+vxp1.vivox.com
+vxa1.vivox.com
+vxc1.vivox.com
+cdn.vivox.com
+
+# --- Photon Engine Voice & Multiplayer Cloud ---
+# Used by: Phasmophobia, Lethal Company, R.E.P.O., Content Warning, VRChat community worlds
+photonengine.com
+photonengine.io
+exitgames.com
+cloud.exitgames.com
+
+# --- PUBG: Battlegrounds (Krafton) & Anti-Cheat ---
+pubg.com
+playbattlegrounds.com
+accounts.krafton.com
+api.pubg.com
+prod-live-front.playbattlegrounds.com
+battleye.com
+
+# --- Aion (Айон) / NCSoft / Gameforge / СНГ-сервера и фришарды ---
+aiononline.com
+aionfreetoplay.com
+gameforge.com
+ncsoft.com
+plaync.com
+lineage2.com
+euroaion.com
+aionempire.com
+4game.com
+4gameforum.com
+inn.ru
+
+# --- Gaming Platforms, Launchers & Anti-Cheats ---
+epicgames.com
+unrealengine.com
+fortnite.com
+riotgames.com
+leagueoflegends.com
+playvalorant.com
+pvp.net
+riotcdn.net
+faceit.com
+easyanticheat.net
+battleye.com
+origin.com
+ea.com
+electronicarts.com
+battle.net
+blizzard.com
+blz-contentstack.com
+rockstargames.com
+rsg.sc
+roblox.com
+rbxcdn.com
+ubisoft.com
+ubi.com
+uplay.com
+steampowered.com
+steamcommunity.com
+steamstatic.com
+steamcontent.com
+steam-chat.com
+valvesoftware.com
+teamspeak.com
+
+# --- Hunt: Showdown & CryCloud / EAC ---
+huntshowdown.com
+crytek.com
+easy.ac

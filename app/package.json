@@ -1,0 +1,11 @@
+{
+  "name": "nr-break-app",
+  "version": "1.3.4",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.5.0"
+  }
+}

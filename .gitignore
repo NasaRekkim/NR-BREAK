@@ -1,0 +1,11 @@
+_cache/
+logs/
+*.log
+lists/domains-auto.txt
+lists/*-user.txt
+lists/list-exclude-user.txt
+lists/list-spotify.txt
+logs-export.path
+*.tmp
+*.bak
+*.conf
