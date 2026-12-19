@@ -103,3 +103,7 @@ vimeo.com
 vimeocdn.com
 web.archive.org
 x.com
+catbox.moe
+files.catbox.moe
+speedtest.net
+ooklaserver.net
