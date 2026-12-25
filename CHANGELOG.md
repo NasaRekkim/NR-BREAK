@@ -2,6 +2,16 @@
 
 All notable changes to **NR-BREAK** are documented in this file.
 
+## [1.5.0] - 2026-12-25
+
+### Modular Architecture
+- Decomposed monolithic `app/src-tauri/src/main.rs` (700+ lines) into independent domain modules: `state.rs`, `config.rs`, `service.rs`, `gateway.rs`, `spotify.rs`, `diagnostics.rs`, and `updater.rs`.
+- Eliminated Tor configuration duplication between Rust and PowerShell via shared `config/torrc.template`.
+- Replaced locale-dependent `sc.exe` output parsing in Rust with invariant .NET `Get-Service` enum queries (`Running` / `StartPending` / `StopPending` / `Stopped` and `Automatic` / `Manual`).
+- Added explicit 5-state UI model (`stopped`, `starting`, `running`, `error`, `recovering`) and visually separated optional add-on modules (`Tor + Snowflake`, `Spotify SOCKS5`) from core DPI bypass.
+- Added `unminimize()` before `show()`/`set_focus()` on tray click and single-instance wakeups.
+- Added unit tests across `state`, `config`, `spotify`, and `diagnostics`.
+
 ## [1.4.0] - 2026-12-25
 
 ### Core & Dependencies

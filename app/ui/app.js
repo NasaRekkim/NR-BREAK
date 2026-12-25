@@ -21,12 +21,29 @@ async function refreshStatus() {
     const dot = document.getElementById('dpiDot');
 
     txt.classList.remove('on', 'err');
-    if (st.dpi_running) {
+    const state = st.dpi_state || (st.dpi_running ? 'running' : 'stopped');
+    if (state === 'running') {
       btn.classList.add('active');
       lbl.textContent = 'ОТКЛЮЧИТЬ';
       txt.textContent = 'Обход активен · служба работает';
       txt.classList.add('on');
       dot.className = 'dot on';
+    } else if (state === 'starting') {
+      btn.classList.remove('active');
+      lbl.textContent = 'ЗАПУСК...';
+      txt.textContent = 'Запуск службы win-dpi-bypass...';
+      dot.className = 'dot boot';
+    } else if (state === 'recovering') {
+      btn.classList.remove('active');
+      lbl.textContent = 'ОСТАНОВКА...';
+      txt.textContent = 'Остановка / восстановление службы...';
+      dot.className = 'dot boot';
+    } else if (state === 'error') {
+      btn.classList.remove('active');
+      lbl.textContent = 'ПОДКЛЮЧИТЬ';
+      txt.textContent = 'Ошибка службы (проверьте логи)';
+      txt.classList.add('err');
+      dot.className = 'dot err';
     } else {
       btn.classList.remove('active');
       lbl.textContent = 'ПОДКЛЮЧИТЬ';
@@ -195,7 +212,7 @@ async function setupSpotify() {
   btn.textContent = '...';
   setCheckMessage('Поиск рабочего SOCKS5 для Spotify...');
   try {
-    const px = await invoke('setup_spotify_proxy');
+    const px = await invoke('setup_spotify_proxy', { customProxy: null });
     setCheckMessage(`Spotify прокси: ${px} (перезапустите Spotify)`, 'var(--green)');
     await refreshStatus();
   } catch (e) {

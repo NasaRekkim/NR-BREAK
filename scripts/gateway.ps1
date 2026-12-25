@@ -89,25 +89,32 @@ if (-not (Test-Path $TorExe)) {
 New-Item -ItemType Directory -Force -Path $TorData | Out-Null
 $SnowflakeRel = if (Test-Path $LyrebirdExe) { "tor\pluggable_transports\lyrebird.exe" } elseif (Test-Path $SnowflakeLegacyExe) { "tor\pluggable_transports\snowflake-client.exe" } else { throw "Не найден lyrebird.exe / snowflake-client.exe" }
 
-$Lines = @(
-    "SocksPort 9050",
-    "DataDirectory data",
-    "AvoidDiskWrites 1",
-    "ConnectionPadding 0",
-    "NumEntryGuards 3",
-    "CircuitBuildTimeout 15",
-    "LearnCircuitBuildTimeout 0",
-    "WarnUnsafeSocks 0",
-    "SafeLogging 1",
-    "UseBridges 1",
-    "Log notice file tor.log",
-    "ClientTransportPlugin snowflake exec $SnowflakeRel",
-    "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn",
-    "Bridge snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn"
-)
-
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllLines($TorRc, $Lines, $Utf8NoBom)
+$TorTemplate = Join-Path $Root "config\torrc.template"
+if (Test-Path $TorTemplate) {
+    $TemplateText = Get-Content -Path $TorTemplate -Raw -Encoding UTF8
+    $Rendered = $TemplateText.Replace("{{SNOWFLAKE_EXE}}", $SnowflakeRel)
+    $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($TorRc, $Rendered, $Utf8NoBom)
+} else {
+    $Lines = @(
+        "SocksPort 9050",
+        "DataDirectory data",
+        "AvoidDiskWrites 1",
+        "ConnectionPadding 0",
+        "NumEntryGuards 3",
+        "CircuitBuildTimeout 15",
+        "LearnCircuitBuildTimeout 0",
+        "WarnUnsafeSocks 0",
+        "SafeLogging 1",
+        "UseBridges 1",
+        "Log notice file tor.log",
+        "ClientTransportPlugin snowflake exec $SnowflakeRel",
+        "Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn",
+        "Bridge snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.nextcloud.com:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn"
+    )
+    $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($TorRc, $Lines, $Utf8NoBom)
+}
 Remove-Item -Force $TorLog -ErrorAction SilentlyContinue
 
 Write-Host "[INFO] Запуск фонового шлюза Tor + Snowflake (127.0.0.1:9050)..." -ForegroundColor Cyan

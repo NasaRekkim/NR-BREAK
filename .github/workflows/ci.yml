@@ -53,8 +53,10 @@ jobs:
       - name: Check profile template
         run: |
           test -s config/profile.args
+          test -s config/torrc.template
           grep -q '{{ROOT}}/lists/user-bypass.txt' config/profile.args
           grep -q '{{ROOT}}/lists/user-exclude.txt' config/profile.args
+          grep -q '{{SNOWFLAKE_EXE}}' config/torrc.template
 
   windows-verify:
     runs-on: windows-latest
