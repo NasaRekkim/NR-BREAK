@@ -36,8 +36,8 @@ jobs:
       - name: Cargo clippy and unit tests
         working-directory: app/src-tauri
         run: |
-          cargo clippy -- -D warnings
-          cargo test
+          cargo clippy --locked -- -D warnings
+          cargo test --locked
 
       - name: Install Tauri CLI and build NSIS
         working-directory: app

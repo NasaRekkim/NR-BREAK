@@ -24,6 +24,7 @@ jobs:
           test "$VER" = "$TAURI_VER"
           test "$VER" = "$PKG_VER"
           test -s app/package-lock.json
+          test -s app/src-tauri/Cargo.lock
 
       - name: Verify bundled binaries against THIRD_PARTY_NOTICES.md
         run: |
@@ -70,16 +71,8 @@ jobs:
         working-directory: app/src-tauri
         run: |
           cargo fmt --check
-          cargo clippy -- -D warnings
-          cargo test
-
-      - name: Upload Cargo.lock if generated
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: cargo-lock
-          path: app/src-tauri/Cargo.lock
-          if-no-files-found: ignore
+          cargo clippy --locked -- -D warnings
+          cargo test --locked
 
       - name: PowerShell syntax check
         shell: pwsh
