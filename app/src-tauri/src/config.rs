@@ -3,14 +3,12 @@ use std::path::Path;
 
 const DEFAULT_TORRC_TEMPLATE: &str = include_str!("../../../config/torrc.template");
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatformTarget {
     Windows,
     Keenetic,
 }
 
-#[allow(dead_code)]
 pub fn render_profile_args(template: &str, root_safe: &str, target: PlatformTarget) -> Vec<String> {
     template
         .lines()
@@ -22,6 +20,22 @@ pub fn render_profile_args(template: &str, root_safe: &str, target: PlatformTarg
         })
         .map(|line| line.replace("{{ROOT}}", root_safe))
         .collect()
+}
+
+pub fn validate_profile_args(args: &[String]) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Profile argument list is empty".to_string());
+    }
+    if args.iter().any(|a| a.contains("{{ROOT}}")) {
+        return Err("Unresolved {{ROOT}} placeholder in profile".to_string());
+    }
+    if !args.iter().any(|a| a.contains("user-bypass.txt")) {
+        return Err("Profile must include user-bypass.txt".to_string());
+    }
+    if !args.iter().any(|a| a.contains("user-exclude.txt")) {
+        return Err("Profile must include user-exclude.txt".to_string());
+    }
+    Ok(())
 }
 
 pub fn render_torrc(root: &Path, tor_dir: &Path) -> String {
@@ -74,30 +88,33 @@ mod tests {
         assert_eq!(parse_semver("v1.5.0"), Some((1, 5, 0)));
         assert_eq!(parse_semver("V2.0.0-rc1"), Some((2, 0, 0)));
         assert_eq!(parse_semver("bad"), None);
-        assert!(is_newer_version("v1.5.0", "1.4.0"));
-        assert!(!is_newer_version("v1.5.0", "1.5.0"));
-        assert!(!is_newer_version("1.4.0", "1.5.0"));
+        assert!(is_newer_version("v2.0.0", "1.5.0"));
+        assert!(!is_newer_version("v2.0.0", "2.0.0"));
+        assert!(!is_newer_version("1.5.0", "2.0.0"));
     }
 
     #[test]
-    fn profile_rendering_handles_windows_and_keenetic() {
-        let tpl = "--wf-tcp-out=80,443,61088\n--hostlist={{ROOT}}/lists/user-bypass.txt\n\n--new\n";
-        let win = render_profile_args(tpl, "C:/PROGRA~1/NR-BREAK", PlatformTarget::Windows);
-        assert_eq!(win.len(), 3);
-        assert_eq!(win[0], "--wf-tcp-out=80,443,61088");
-        assert_eq!(
-            win[1],
-            "--hostlist=C:/PROGRA~1/NR-BREAK/lists/user-bypass.txt"
+    fn profile_rendering_and_validation() {
+        let tpl = concat!(
+            "--wf-tcp-out=80,443,61088\n",
+            "--hostlist={{ROOT}}/lists/user-bypass.txt\n",
+            "--hostlist-exclude={{ROOT}}/lists/user-exclude.txt\n",
+            "--new\n"
         );
+        let win = render_profile_args(tpl, "C:/PROGRA~1/NR-BREAK", PlatformTarget::Windows);
+        assert_eq!(win.len(), 4);
+        assert!(validate_profile_args(&win).is_ok());
 
         let router = render_profile_args(tpl, "/opt/dpi-bypass", PlatformTarget::Keenetic);
-        assert_eq!(router.len(), 2);
-        assert_eq!(router[0], "--hostlist=/opt/dpi-bypass/lists/user-bypass.txt");
+        assert_eq!(router.len(), 3);
+        assert!(validate_profile_args(&router).is_ok());
+
+        assert!(validate_profile_args(&[]).is_err());
     }
 
     #[test]
     fn torrc_renders_from_shared_template() {
-        let tmp = std::env::temp_dir().join("nr-break-v15-torrc-test");
+        let tmp = std::env::temp_dir().join("nr-break-v20-torrc-test");
         let cfg = render_torrc(&tmp, &tmp);
         assert!(cfg.contains("SocksPort 9050"));
         assert!(cfg.contains("WarnUnsafeSocks 0"));

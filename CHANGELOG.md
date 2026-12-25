@@ -2,6 +2,15 @@
 
 All notable changes to **NR-BREAK** are documented in this file.
 
+## [2.0.0] - 2026-12-25
+
+### Pluggable Control Platform
+- Extracted reusable Rust control library (`app/src-tauri/src/lib.rs` -> `nr_break`) with a pluggable `EngineAdapter` trait, `Zapret2Adapter` (`zapret2 v1.0.9`), and `EngineController` decoupled from Tauri IPC and UI.
+- Added `manifest.rs` for `SHA256SUMS.txt` parsing and cryptographic digest verification, plus profile validation (`validate_profile_args`) and engine lifecycle tests via `MockAdapter`.
+- Clearly separated **Stable** core bypass, **Optional** Tor+Snowflake gateway, and **Experimental** Spotify SOCKS5 helper in the UI (`app/ui/index.html`) and exposed engine metadata (`zapret2 1.0.9`).
+- Added in-app privacy-aware log collection (`Сбор логов` with confirmation dialog, Discord logs excluded by default) and labeled quick test explicitly as `HTTP-тест`.
+- Added reproducible field benchmark script (`scripts/benchmark.ps1`), architecture specification (`docs/ARCHITECTURE.md`), and benchmark methodology (`docs/BENCHMARKS.md`).
+
 ## [1.5.0] - 2026-12-25
 
 ### Modular Architecture

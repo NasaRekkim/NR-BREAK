@@ -82,6 +82,19 @@
       margin-top: 4px;
       padding-left: 2px;
     }
+    .badge {
+      font-size: 9px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+      vertical-align: middle;
+      margin-left: 4px;
+    }
+    .badge.stable { background: rgba(16, 185, 129, 0.16); color: var(--green); }
+    .badge.opt { background: rgba(59, 130, 246, 0.16); color: var(--accent); }
+    .badge.exp { background: rgba(245, 158, 11, 0.16); color: var(--yellow); }
     .cards { display: flex; flex-direction: column; gap: 8px; }
     .card {
       background: var(--card);
@@ -229,7 +242,7 @@
   <div class="cards">
     <div class="card">
       <div class="card-info">
-        <div class="card-title">DPI-обход (winws2)</div>
+        <div class="card-title">DPI-обход <span id="engineBadge" class="badge stable">zapret2</span></div>
         <div class="card-sub">Запускать службу вместе с Windows</div>
       </div>
       <div class="controls-row">
@@ -241,11 +254,11 @@
       </div>
     </div>
 
-    <div class="section-label">Опциональные модули</div>
+    <div class="section-label">Опциональные и экспериментальные модули</div>
 
     <div class="card">
       <div class="card-info">
-        <div class="card-title">Шлюз (127.0.0.1:9050)</div>
+        <div class="card-title">Шлюз (127.0.0.1:9050) <span class="badge opt">опц.</span></div>
         <div id="gwSub" class="card-sub">Tor + Snowflake для Telegram / Geo-IP</div>
       </div>
       <div class="controls-row">
@@ -260,7 +273,7 @@
 
     <div class="card">
       <div class="card-info">
-        <div class="card-title">Spotify без VPN (эксперимент)</div>
+        <div class="card-title">Spotify без VPN <span class="badge exp">эксп.</span></div>
         <div id="spotifySub" class="card-sub">Публичный SOCKS5 · выключено</div>
       </div>
       <div class="controls-row">
@@ -275,8 +288,9 @@
   <footer>
     <span>Можно закрыть в трей</span>
     <div class="controls-row">
-      <button id="checkBtn" class="link-btn">Тест</button>
-      <button id="logsBtn" class="link-btn">Логи</button>
+      <button id="checkBtn" class="link-btn" title="Быстрая проверка HTTP/TLS-доступности">HTTP-тест</button>
+      <button id="collectLogsBtn" class="link-btn" title="Собрать локальный архив диагностики">Сбор логов</button>
+      <button id="logsBtn" class="link-btn">Папка</button>
       <button id="refreshBtn" class="link-btn">Обновить</button>
     </div>
   </footer>

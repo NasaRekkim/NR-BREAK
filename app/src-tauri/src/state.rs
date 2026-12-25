@@ -33,6 +33,32 @@ pub enum GatewayState {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeatureTier {
+    Stable,
+    Optional,
+    Experimental,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineCapability {
+    TcpDesync,
+    UdpQuicDesync,
+    DiscordVoiceFix,
+    AutoHostlist,
+    DryRunValidation,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EngineMetadata {
+    pub id: String,
+    pub display_name: String,
+    pub version: String,
+    pub capabilities: Vec<EngineCapability>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Status {
     pub dpi_running: bool,
@@ -40,6 +66,7 @@ pub struct Status {
     pub autostart: bool,
     pub gateway_state: GatewayState,
     pub version: String,
+    pub engine: EngineMetadata,
     pub spotify_proxy: String,
 }
 

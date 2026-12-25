@@ -1,14 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod config;
-mod diagnostics;
-mod gateway;
-mod service;
-mod spotify;
-mod state;
-mod updater;
-
-use crate::state::{app_root, CheckItem, GatewayState, ServiceState, Status, CREATE_NO_WINDOW};
+use nr_break::engine::EngineController;
+use nr_break::state::{app_root, CheckItem, GatewayState, ServiceState, Status, CREATE_NO_WINDOW};
+use nr_break::{diagnostics, gateway, spotify, updater};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -20,24 +14,30 @@ use tauri::{Manager, WindowEvent};
 async fn get_status() -> Status {
     tauri::async_runtime::spawn_blocking(|| {
         let root = app_root();
-        let svc = service::query_service_info();
+        let ctrl = EngineController::with_default_engine();
+        let svc = ctrl.query_status();
         Status {
             dpi_running: svc.state == ServiceState::Running,
             dpi_state: svc.state,
             autostart: svc.autostart,
             gateway_state: gateway::get_gateway_state(&root),
             version: env!("CARGO_PKG_VERSION").to_string(),
+            engine: ctrl.metadata(),
             spotify_proxy: spotify::read_spotify_proxy(),
         }
     })
     .await
-    .unwrap_or_else(|_| Status {
-        dpi_running: false,
-        dpi_state: ServiceState::Error,
-        autostart: false,
-        gateway_state: GatewayState::Stopped,
-        version: env!("CARGO_PKG_VERSION").to_string(),
-        spotify_proxy: String::new(),
+    .unwrap_or_else(|_| {
+        let ctrl = EngineController::with_default_engine();
+        Status {
+            dpi_running: false,
+            dpi_state: ServiceState::Error,
+            autostart: false,
+            gateway_state: GatewayState::Stopped,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            engine: ctrl.metadata(),
+            spotify_proxy: String::new(),
+        }
     })
 }
 
@@ -45,11 +45,8 @@ async fn get_status() -> Status {
 async fn toggle_dpi(stop_conflicts: bool, autostart: bool) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = app_root();
-        if service::query_service_info().state == ServiceState::Running {
-            service::stop_dpi_service(&root)
-        } else {
-            service::start_dpi_service(&root, stop_conflicts, autostart)
-        }
+        let ctrl = EngineController::with_default_engine();
+        ctrl.toggle(&root, stop_conflicts, autostart)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -57,9 +54,12 @@ async fn toggle_dpi(stop_conflicts: bool, autostart: bool) -> Result<bool, Strin
 
 #[tauri::command]
 async fn set_autostart(enable: bool) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || service::set_service_autostart(enable))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let ctrl = EngineController::with_default_engine();
+        ctrl.set_autostart(enable)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -84,6 +84,16 @@ async fn run_check() -> Vec<CheckItem> {
     tauri::async_runtime::spawn_blocking(diagnostics::run_http_reachability_checks)
         .await
         .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn collect_logs(include_discord: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = app_root();
+        diagnostics::collect_diagnostic_bundle(&root, include_discord)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -244,6 +254,7 @@ fn main() {
             set_gateway,
             test_gateway,
             run_check,
+            collect_logs,
             setup_spotify_proxy,
             disable_spotify_proxy,
             open_url,

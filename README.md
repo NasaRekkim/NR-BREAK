@@ -45,6 +45,8 @@
 - `scripts/spotify-proxy.ps1` — подбор прокси для Spotify (`-CustomProxy host:port` для своего доверенного прокси, `-Disable` для восстановления исходных настроек)
 - `collect-logs.bat` — сбор логов в zip на Рабочий стол (логи Discord исключены по умолчанию; добавьте `-IncludeDiscord` при необходимости)
 - `update.bat` — проверяемое обновление по `SHA256SUMS.txt` с автоматическим откатом при ошибке
+- `scripts/benchmark.ps1` — воспроизводимый полевой замер HTTP/TLS и ресурсов `winws2` (методика в [docs/BENCHMARKS.md](docs/BENCHMARKS.md))
+- Архитектура платформы `v2.0` и матрица поддержки платформ описаны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Keenetic (OPKG / Entware)
 

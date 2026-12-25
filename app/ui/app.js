@@ -14,6 +14,10 @@ async function refreshStatus() {
   try {
     const st = await invoke('get_status');
     document.getElementById('appVersion').textContent = `NR-BREAK v${st.version}`;
+    if (st.engine && st.engine.id && st.engine.version) {
+      const badge = document.getElementById('engineBadge');
+      if (badge) badge.textContent = `${st.engine.id} ${st.engine.version}`;
+    }
 
     const btn = document.getElementById('powerBtn');
     const lbl = document.getElementById('powerLabel');
@@ -236,7 +240,7 @@ async function disableSpotify() {
 
 async function runCheck() {
   if (!invoke) return;
-  setCheckMessage('Проверка сервисов...');
+  setCheckMessage('Проверка HTTP/TLS-доступности...');
   try {
     const res = await invoke('run_check');
     const bar = document.getElementById('checkBar');
@@ -252,6 +256,23 @@ async function runCheck() {
   }
 }
 
+async function collectLogsBundle() {
+  if (!invoke) return;
+  const ok = await showConfirm(
+    'Сбор диагностических логов',
+    'Будет создан локальный ZIP-архив на Рабочем столе со статусом службы и журналами NR-BREAK.\n\nЛоги Discord исключены по умолчанию, пути профиля маскируются. Архив никуда не отправляется автоматически.',
+    'Собрать архив'
+  );
+  if (!ok) return;
+  setCheckMessage('Сбор локального архива логов...');
+  try {
+    const outPath = await invoke('collect_logs', { includeDiscord: false });
+    setCheckMessage(`Логи сохранены: ${outPath}`, 'var(--green)');
+  } catch (e) {
+    setCheckMessage(`Логи: ${e}`, 'var(--red)');
+  }
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('powerBtn').addEventListener('click', toggleBypass);
   document.getElementById('autostartToggle').addEventListener('change', toggleAutostart);
@@ -260,6 +281,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('spotifyBtn').addEventListener('click', setupSpotify);
   document.getElementById('spotifyOffBtn').addEventListener('click', disableSpotify);
   document.getElementById('checkBtn').addEventListener('click', runCheck);
+  document.getElementById('collectLogsBtn').addEventListener('click', collectLogsBundle);
   document.getElementById('logsBtn').addEventListener('click', () => invoke && invoke('open_logs'));
   document.getElementById('refreshBtn').addEventListener('click', refreshStatus);
 
