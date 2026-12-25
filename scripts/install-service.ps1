@@ -133,8 +133,12 @@ for ($i = 0; $i -lt 10; $i++) {
     Start-Sleep -Milliseconds 300
 }
 
-& sc.exe stop "WinDivert" 2>&1 | Out-Null
-Start-Sleep -Milliseconds 800
+# Stop WinDivert only if no other foreign WinDivert consumer is active
+$ForeignConsumers = @(Get-Process -Name "winws","winws2","goodbyedpi","byedpi" -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -notlike "$Root*") })
+if ($ForeignConsumers.Count -eq 0) {
+    & sc.exe stop "WinDivert" 2>&1 | Out-Null
+    Start-Sleep -Milliseconds 800
+}
 
 $StartMode = if ($NoAutostart) { "demand" } else { "auto" }
 $BinPath = "$ExeSafe @$ConfSafe"
@@ -153,8 +157,8 @@ if ($LASTEXITCODE -ne 0) {
 $Started = $false
 for ($i = 0; $i -lt 10; $i++) {
     Start-Sleep -Milliseconds 500
-    $q = (& sc.exe query "win-dpi-bypass" 2>&1) -join "`n"
-    if ($q -match "RUNNING") {
+    $svcObj = Get-Service -Name "win-dpi-bypass" -ErrorAction SilentlyContinue
+    if ($svcObj -and $svcObj.Status -eq "Running") {
         $Started = $true
         break
     }

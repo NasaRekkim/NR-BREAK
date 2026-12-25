@@ -190,6 +190,20 @@ async fn get_status() -> Status {
     })
 }
 
+fn has_foreign_windivert_consumer(root: &Path) -> bool {
+    let root_esc = root.to_string_lossy().replace('\'', "''");
+    let ps = format!(
+        "if (Get-Process -Name winws,winws2,goodbyedpi,byedpi -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and ($_.Path -notlike '{}*') }}) {{ 'YES' }}",
+        root_esc
+    );
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("YES"))
+        .unwrap_or(false)
+}
+
 #[tauri::command]
 async fn toggle_dpi(stop_conflicts: bool, autostart: bool) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -204,10 +218,12 @@ async fn toggle_dpi(stop_conflicts: bool, autostart: bool) -> Result<bool, Strin
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
             kill_own_processes(&root, &["winws2"]);
-            let _ = Command::new("sc.exe")
-                .args(["stop", "WinDivert"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
+            if !has_foreign_windivert_consumer(&root) {
+                let _ = Command::new("sc.exe")
+                    .args(["stop", "WinDivert"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output();
+            }
             Ok(false)
         } else {
             let conflicts = find_running_conflicts();
@@ -506,7 +522,7 @@ fn open_logs() -> Result<(), String> {
 }
 
 fn parse_semver(s: &str) -> Option<(u64, u64, u64)> {
-    let clean = s.trim().trim_start_matches('v');
+    let clean = s.trim().trim_start_matches(['v', 'V']);
     let mut parts = clean.split('.');
     let maj = parts.next()?.parse().ok()?;
     let min = parts.next()?.parse().ok()?;
@@ -664,4 +680,37 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_parsing_and_comparison() {
+        assert_eq!(parse_semver("1.3.4"), Some((1, 3, 4)));
+        assert_eq!(parse_semver("v1.4.0"), Some((1, 4, 0)));
+        assert_eq!(parse_semver("V2.0.0-beta.1"), Some((2, 0, 0)));
+        assert_eq!(parse_semver("invalid"), None);
+        assert!(parse_semver("v1.4.0") > parse_semver("1.3.4"));
+        assert_eq!(parse_semver("v1.4.0"), parse_semver("1.4.0"));
+    }
+
+    #[test]
+    fn allowed_urls_restrict_external_targets() {
+        assert!(ALLOWED_URLS.contains(&"https://github.com/NasaRekkim/NR-BREAK"));
+        assert!(!ALLOWED_URLS.contains(&"https://evil.example/"));
+    }
+
+    #[test]
+    fn torrc_contains_required_safety_and_front() {
+        let tmp = std::env::temp_dir().join("nr-break-torrc-test");
+        let cfg = build_torrc(&tmp);
+        assert!(cfg.contains("SocksPort 9050"));
+        assert!(cfg.contains("WarnUnsafeSocks 0"));
+        assert!(cfg.contains("SafeLogging 1"));
+        assert!(cfg.contains("fronts=www.cdn77.com"));
+        assert!(!cfg.contains("phpmyadmin.net"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

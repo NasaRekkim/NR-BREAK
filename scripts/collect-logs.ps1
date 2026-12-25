@@ -1,6 +1,11 @@
+# ==============================================================================
+# NR-BREAK - Privacy-Aware Diagnostic Log Collector (v1.4.0+)
+# Excludes third-party Discord logs and masks username/profile paths by default.
+# ==============================================================================
 param(
     [string]$OutputDir = "",
-    [switch]$Quick
+    [switch]$Quick,
+    [switch]$IncludeDiscord
 )
 
 $ErrorActionPreference = "Continue"
@@ -10,6 +15,19 @@ $Root = Split-Path -Parent $PSScriptRoot
 $LogsDir = Join-Path $Root "logs"
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Protect-Pii {
+    param([string]$Text)
+    if (-not $Text) { return $Text }
+    $out = $Text
+    if ($env:USERPROFILE) {
+        $out = $out -replace [regex]::Escape($env:USERPROFILE), "<USERPROFILE>"
+    }
+    if ($env:USERNAME) {
+        $out = $out -replace ("(?i)(?<=\\)" + [regex]::Escape($env:USERNAME) + "(?=\\|\b)"), "<USER>"
+    }
+    return $out
+}
 
 function Resolve-ExportDirectory {
     param([string]$CliPath)
@@ -71,7 +89,7 @@ function Copy-LogFileSafe {
         }
         $srcStream.CopyTo($dstStream)
     } catch {
-        [System.IO.File]::WriteAllText($DestPath, "[WARN] Failed to read $SourcePath : $($_.Exception.Message)`r`n", $Utf8NoBom)
+        [System.IO.File]::WriteAllText($DestPath, "[WARN] Failed to read log: $($_.Exception.Message)`r`n", $Utf8NoBom)
     } finally {
         if ($dstStream) { $dstStream.Dispose() }
         if ($srcStream) { $srcStream.Dispose() }
@@ -97,7 +115,7 @@ function Copy-LogTailLines {
         $reader = New-Object System.IO.StreamReader($srcStream, [System.Text.Encoding]::UTF8, $true)
         $queue = New-Object System.Collections.Generic.Queue[string]
         while (-not $reader.EndOfStream) {
-            $line = $reader.ReadLine()
+            $line = Protect-Pii ($reader.ReadLine())
             $queue.Enqueue($line)
             if ($queue.Count -gt $MaxLines) {
                 [void]$queue.Dequeue()
@@ -105,7 +123,7 @@ function Copy-LogTailLines {
         }
         [System.IO.File]::WriteAllLines($DestPath, $queue.ToArray(), $Utf8NoBom)
     } catch {
-        [System.IO.File]::WriteAllText($DestPath, "[WARN] Failed to tail $SourcePath : $($_.Exception.Message)`r`n", $Utf8NoBom)
+        [System.IO.File]::WriteAllText($DestPath, "[WARN] Failed to tail log: $($_.Exception.Message)`r`n", $Utf8NoBom)
     } finally {
         if ($reader) { $reader.Dispose() }
         if ($srcStream) { $srcStream.Dispose() }
@@ -126,7 +144,7 @@ if (Test-Path $LatestDir) {
 }
 New-Item -ItemType Directory -Force -Path $LatestDir | Out-Null
 
-Write-Host "[INFO] Aggregating logs into $LatestDir..."
+Write-Host "[INFO] Aggregating logs into $LatestDir (PII masked; third-party Discord logs excluded by default)..."
 
 $DiagScript = Join-Path $PSScriptRoot "diagnose.ps1"
 if (Test-Path $DiagScript) {
@@ -146,15 +164,17 @@ $NetReport.Add("=== Service & Driver Status ===")
 $NetReport.Add((& sc.exe qc win-dpi-bypass 2>&1 | Out-String).TrimEnd())
 $SvcReg = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\win-dpi-bypass" -ErrorAction SilentlyContinue
 if ($SvcReg -and $SvcReg.ImagePath) {
-    $NetReport.Add("Registry ImagePath: $($SvcReg.ImagePath)")
+    $NetReport.Add("Registry ImagePath: $(Protect-Pii $SvcReg.ImagePath)")
 }
 $NetReport.Add("")
 $NetReport.Add((& sc.exe query win-dpi-bypass 2>&1 | Out-String).TrimEnd())
 $NetReport.Add("")
 $NetReport.Add((& sc.exe query WinDivert 2>&1 | Out-String).TrimEnd())
 $NetReport.Add("")
-$NetReport.Add("=== Running winws Processes ===")
-$Procs = Get-Process -Name "winws*" -ErrorAction SilentlyContinue | Select-Object Name, Id, StartTime, CPU, WorkingSet64
+$NetReport.Add("=== Running Own winws2 Processes ===")
+$Procs = Get-Process -Name "winws2" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -like "$Root*" } |
+    Select-Object Name, Id, StartTime, CPU, WorkingSet64
 if ($Procs) {
     $NetReport.Add(($Procs | Format-Table -AutoSize | Out-String).TrimEnd())
 } else {
@@ -165,15 +185,13 @@ $NetReport.Add("=== Active Network Adapters ===")
 $NetReport.Add((Get-NetAdapter -ErrorAction SilentlyContinue | Select-Object Name, Status, LinkSpeed, InterfaceDescription | Format-Table -AutoSize | Out-String).TrimEnd())
 $NetReport.Add("=== IPv6 Bindings (ms_tcpip6) ===")
 $NetReport.Add((Get-NetAdapterBinding -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String).TrimEnd())
-$NetReport.Add("=== DNS Client Servers ===")
-$NetReport.Add((Get-DnsClientServerAddress -AddressFamily IPv4,IPv6 -ErrorAction SilentlyContinue | Where-Object { $_.ServerAddresses.Count -gt 0 } | Select-Object InterfaceAlias, AddressFamily, ServerAddresses | Format-Table -AutoSize | Out-String).TrimEnd())
 $NetReport.Add("=== Recent System Events (win-dpi-bypass / WinDivert) ===")
 try {
     $Events = Get-WinEvent -FilterHashtable @{ LogName = "System" } -MaxEvents 200 -ErrorAction SilentlyContinue |
         Where-Object { $_.Message -match "win-dpi-bypass|WinDivert" } |
         Select-Object -First 25 TimeCreated, Id, LevelDisplayName, ProviderName, Message
     if ($Events) {
-        $NetReport.Add(($Events | Format-List | Out-String).TrimEnd())
+        $NetReport.Add((Protect-Pii ($Events | Format-List | Out-String).TrimEnd()))
     } else {
         $NetReport.Add("No matching events in last 200 System log entries.")
     }
@@ -193,7 +211,7 @@ if (Test-Path $AutoDomains) {
     Copy-LogFileSafe -SourcePath $AutoDomains -DestPath (Join-Path $LatestDir "domains-auto.txt")
 }
 
-if ($env:APPDATA) {
+if ($IncludeDiscord -and $env:APPDATA) {
     $DiscordLogs = Join-Path $env:APPDATA "discord\logs"
     if (Test-Path $DiscordLogs) {
         $Rjs = Join-Path $DiscordLogs "renderer_js.log"
@@ -210,23 +228,31 @@ if ($env:APPDATA) {
 $VersionFile = Join-Path $Root "VERSION"
 $Version = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "unknown" }
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$ZipName = "win-dpi-bypass-logs-$Stamp.zip"
+$ZipName = "nr-break-logs-$Stamp.zip"
 $DestZip = Join-Path $DestDir $ZipName
 
 $Collected = Get-ChildItem -Path $LatestDir -File | Sort-Object Name
 $Summary = New-Object System.Collections.Generic.List[string]
-$Summary.Add("win-dpi-bypass log bundle")
-$Summary.Add("Generated : " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
-$Summary.Add("Version   : $Version")
-$Summary.Add("OS        : " + [System.Environment]::OSVersion.VersionString)
-$Summary.Add("Install   : $Root")
-$Summary.Add("Archive   : $DestZip")
+$Summary.Add("NR-BREAK diagnostic log bundle")
+$Summary.Add("Generated      : " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
+$Summary.Add("Version        : $Version")
+$Summary.Add("OS             : " + [System.Environment]::OSVersion.VersionString)
+$Summary.Add("Install        : $(Protect-Pii $Root)")
+$Summary.Add("DiscordLogs    : $IncludeDiscord")
+$Summary.Add("Privacy        : Saved locally only; review files before sharing.")
 $Summary.Add("")
 $Summary.Add("Files included:")
 foreach ($f in $Collected) {
     $Summary.Add(("  - {0,-30} {1,8} KB" -f $f.Name, [math]::Round($f.Length / 1KB, 1)))
 }
 [System.IO.File]::WriteAllLines((Join-Path $LatestDir "summary.txt"), $Summary, $Utf8NoBom)
+
+Write-Host ""
+Write-Host "Bundle preview ($($Collected.Count + 1) files):" -ForegroundColor Cyan
+foreach ($f in $Collected) {
+    Write-Host ("  - {0,-30} {1,8} KB" -f $f.Name, [math]::Round($f.Length / 1KB, 1))
+}
+Write-Host "  - summary.txt"
 
 if (Test-Path $DestZip) { Remove-Item -Force $DestZip -ErrorAction SilentlyContinue }
 try {
@@ -245,5 +271,6 @@ if (-not (Test-Path $DestZip)) {
 
 $ZipSizeKb = [math]::Round((Get-Item $DestZip).Length / 1KB, 1)
 Write-Host ""
-Write-Host "[OK] Centralized logs folder : $LatestDir" -ForegroundColor Green
-Write-Host "[OK] Exported archive        : $DestZip ($ZipSizeKb KB)" -ForegroundColor Green
+Write-Host "[OK] Local log folder : $LatestDir" -ForegroundColor Green
+Write-Host "[OK] Exported archive : $DestZip ($ZipSizeKb KB)" -ForegroundColor Green
+Write-Host "[NOTE] Archive stays on your computer. Review contents before sharing." -ForegroundColor Yellow

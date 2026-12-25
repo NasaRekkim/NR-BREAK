@@ -1,6 +1,19 @@
-$ErrorActionPreference = "Stop"
+# ==============================================================================
+# NR-BREAK - Transactional Verified Windows Updater (v1.4.0+)
+# ==============================================================================
+param(
+    [switch]$Force,
+    [switch]$SkipService,
+    [string]$RootDir = "",
+    [string]$LocalZip = "",
+    [string]$LocalSums = "",
+    [string]$TargetVersion = ""
+)
 
-$Root = Split-Path -Parent $PSScriptRoot
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$Root = if ($RootDir) { [System.IO.Path]::GetFullPath($RootDir) } else { Split-Path -Parent $PSScriptRoot }
 $LogsDir = Join-Path $Root "logs"
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 $UpdateLog = Join-Path $LogsDir "update.log"
@@ -15,126 +28,264 @@ function Write-UpdateLog {
     } catch {}
 }
 
+function Normalize-SemVer {
+    param([string]$Raw)
+    if (-not $Raw) { return "0.0.0" }
+    $clean = ($Raw.Trim() -replace '^[vV]', '')
+    if ($clean -match '^(\d+)\.(\d+)\.(\d+)') {
+        return "$($Matches[1]).$($Matches[2]).$($Matches[3])"
+    }
+    return $clean
+}
+
+function Compare-SemVer {
+    param([string]$Left, [string]$Right)
+    $lNorm = Normalize-SemVer $Left
+    $rNorm = Normalize-SemVer $Right
+    $lParts = @($lNorm.Split('.') | ForEach-Object { $n = 0; [void][int]::TryParse($_, [ref]$n); $n })
+    $rParts = @($rNorm.Split('.') | ForEach-Object { $n = 0; [void][int]::TryParse($_, [ref]$n); $n })
+    while ($lParts.Count -lt 3) { $lParts += 0 }
+    while ($rParts.Count -lt 3) { $rParts += 0 }
+    for ($i = 0; $i -lt 3; $i++) {
+        if ($lParts[$i] -lt $rParts[$i]) { return -1 }
+        if ($lParts[$i] -gt $rParts[$i]) { return 1 }
+    }
+    return 0
+}
+
+function Get-ExpectedHashFromSums {
+    param([string]$SumsPath, [string]$FileName)
+    if (-not (Test-Path $SumsPath)) { return $null }
+    foreach ($line in (Get-Content $SumsPath -Encoding UTF8)) {
+        if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') {
+            $hash = $Matches[1].ToLowerInvariant()
+            $name = Split-Path -Leaf $Matches[2].Trim()
+            if ($name -ieq $FileName) {
+                return $hash
+            }
+        }
+    }
+    return $null
+}
+
 $VersionFile = Join-Path $Root "VERSION"
-$LocalVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "unknown" }
-$Repo = "NasaRekkim/NR-BREAK"
-$ApiUrl = "https://api.github.com/repos/$Repo/releases/latest"
+$LocalRaw = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "0.0.0" }
+$LocalNorm = Normalize-SemVer $LocalRaw
+Write-UpdateLog "[INFO] Local version: $LocalNorm (raw: $LocalRaw)"
 
-$Token = $env:GITHUB_TOKEN
-if (-not $Token -and (Get-Command gh -ErrorAction SilentlyContinue)) {
-    try { $Token = (& gh auth token 2>$null).Trim() } catch {}
-}
+$CacheDir = Join-Path $Root "_cache"
+New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
+$Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$StageDir = Join-Path $CacheDir "update_stage_$Stamp"
+$RollbackDir = Join-Path $CacheDir "update_rollback_$Stamp"
 
-$Headers = @{ "User-Agent" = "win-dpi-bypass-updater" }
-if ($Token) { $Headers["Authorization"] = "Bearer $Token" }
+$ZipPath = ""
+$SumsPath = ""
+$ZipName = ""
+$RemoteNorm = ""
 
-Write-UpdateLog "[INFO] Local version: $LocalVersion"
-try {
-    $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 10
+# ------------------------------------------------------------------------------
+# Phase 1: Discover, download, verify SHA-256 and stage BEFORE stopping service
+# ------------------------------------------------------------------------------
+if ($LocalZip) {
+    if (-not (Test-Path $LocalZip)) { throw "Local archive not found: $LocalZip" }
+    $ZipPath = [System.IO.Path]::GetFullPath($LocalZip)
+    $ZipName = Split-Path -Leaf $ZipPath
+    if (-not $LocalSums -or -not (Test-Path $LocalSums)) {
+        throw "SHA256SUMS file is required for verified update (-LocalSums)."
+    }
+    $SumsPath = [System.IO.Path]::GetFullPath($LocalSums)
+    $RemoteNorm = if ($TargetVersion) { Normalize-SemVer $TargetVersion } else { "999.0.0" }
+} else {
+    $Repo = "NasaRekkim/NR-BREAK"
+    $ApiUrl = "https://api.github.com/repos/$Repo/releases/latest"
+    $Token = $env:GITHUB_TOKEN
+    if (-not $Token -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+        try { $Token = (& gh auth token 2>$null).Trim() } catch {}
+    }
+    $Headers = @{ "User-Agent" = "nr-break-updater/$LocalNorm" }
+    if ($Token) { $Headers["Authorization"] = "Bearer $Token" }
+
+    $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 15
     $LatestTag = $Release.tag_name
-    Write-UpdateLog "[INFO] Latest GitHub release: $LatestTag"
-} catch {
-    Write-UpdateLog "[WARN] Could not query GitHub Releases API ($($_.Exception.Message))."
-    $LatestTag = $null
+    $RemoteNorm = Normalize-SemVer $LatestTag
+    Write-UpdateLog "[INFO] Latest GitHub release: $LatestTag (normalized: $RemoteNorm)"
+
+    $cmp = Compare-SemVer -Left $LocalNorm -Right $RemoteNorm
+    if ($cmp -ge 0 -and -not $Force) {
+        if ($cmp -eq 0) {
+            Write-UpdateLog "[OK] Already on latest release ($RemoteNorm). Use -Force to reinstall."
+        } else {
+            Write-UpdateLog "[OK] Local version ($LocalNorm) is newer than release ($RemoteNorm). Refusing downgrade without -Force."
+        }
+        exit 0
+    }
+
+    $Asset = $Release.assets | Where-Object { $_.name -like "*portable*.zip" } | Select-Object -First 1
+    if (-not $Asset) {
+        $Asset = $Release.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
+    }
+    if (-not $Asset) { throw "No portable .zip asset found in release $LatestTag." }
+
+    $SumsAsset = $Release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+    if (-not $SumsAsset) { throw "Release $LatestTag is missing SHA256SUMS.txt; aborting unverified update." }
+
+    $ZipName = $Asset.name
+    $ZipPath = Join-Path $CacheDir $ZipName
+    $SumsPath = Join-Path $CacheDir "SHA256SUMS-$RemoteNorm.txt"
+
+    $DlHeaders = @{ "User-Agent" = "nr-break-updater/$LocalNorm"; "Accept" = "application/octet-stream" }
+    if ($Token) { $DlHeaders["Authorization"] = "Bearer $Token" }
+
+    Write-UpdateLog "[INFO] Downloading SHA256SUMS.txt..."
+    Invoke-WebRequest -Uri $SumsAsset.url -Headers $DlHeaders -OutFile $SumsPath -TimeoutSec 30
+    Write-UpdateLog "[INFO] Downloading $ZipName..."
+    Invoke-WebRequest -Uri $Asset.url -Headers $DlHeaders -OutFile $ZipPath -TimeoutSec 120
 }
 
-$PreserveFiles = @(
-    @{ Rel = "lists\domains-auto.txt"; Bak = "win-dpi-bypass-domains-auto.bak" },
-    @{ Rel = "lists\user-bypass.txt"; Bak = "win-dpi-bypass-user-bypass.bak" },
-    @{ Rel = "lists\user-exclude.txt"; Bak = "win-dpi-bypass-user-exclude.bak" },
-    @{ Rel = "logs-export.path"; Bak = "win-dpi-bypass-logs-export.bak" }
-)
-foreach ($pf in $PreserveFiles) {
-    $src = Join-Path $Root $pf.Rel
-    $bak = Join-Path $env:TEMP $pf.Bak
-    if (Test-Path $src) { Copy-Item -Force $src $bak }
+# Verify SHA-256 of downloaded archive BEFORE touching the running service
+$ExpectedHash = Get-ExpectedHashFromSums -SumsPath $SumsPath -FileName $ZipName
+if (-not $ExpectedHash) {
+    throw "No SHA-256 entry for '$ZipName' found in $SumsPath. Aborting before stopping service."
 }
+$ActualHash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($ActualHash -ne $ExpectedHash) {
+    throw "SHA-256 mismatch for '$ZipName'! Expected: $ExpectedHash, Actual: $ActualHash. Aborting before stopping service."
+}
+Write-UpdateLog "[OK] Verified SHA-256 for $ZipName ($ActualHash)"
+
+# Extract and validate staging area BEFORE stopping service
+New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+try {
+    Expand-Archive -Path $ZipPath -DestinationPath $StageDir -Force
+    $Required = @("VERSION", "config\profile.args", "bin\win\winws2.exe")
+    foreach ($req in $Required) {
+        if (-not (Test-Path (Join-Path $StageDir $req))) {
+            throw "Staging archive is missing required file: $req"
+        }
+    }
+    $StagedVer = Normalize-SemVer (Get-Content (Join-Path $StageDir "VERSION") -Raw)
+    if (-not $Force -and (Compare-SemVer -Left $LocalNorm -Right $StagedVer) -ge 0) {
+        Write-UpdateLog "[OK] Staged version ($StagedVer) is not newer than local ($LocalNorm). Skipping."
+        Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
+        exit 0
+    }
+} catch {
+    Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
+    throw
+}
+
+# ------------------------------------------------------------------------------
+# Phase 2: Preserve user files, stop service, backup current tree, apply + rollback
+# ------------------------------------------------------------------------------
+$PreserveRelPaths = @(
+    "lists\domains-auto.txt",
+    "lists\user-bypass.txt",
+    "lists\user-exclude.txt",
+    "logs-export.path"
+)
 
 $ServiceName = "win-dpi-bypass"
-$Svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-$WasRunning = ($null -ne $Svc -and $Svc.Status -eq "Running")
-if ($WasRunning) {
-    Write-UpdateLog "[INFO] Stopping service $ServiceName..."
-    Stop-Service -Name $ServiceName -Force
-    Start-Sleep -Seconds 1
+$WasRunning = $false
+if (-not $SkipService) {
+    $Svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    $WasRunning = ($null -ne $Svc -and $Svc.Status -eq "Running")
+    if ($WasRunning) {
+        Write-UpdateLog "[INFO] Stopping service $ServiceName..."
+        Stop-Service -Name $ServiceName -Force
+        Start-Sleep -Seconds 1
+    }
+}
+
+New-Item -ItemType Directory -Force -Path $RollbackDir | Out-Null
+$BackedUpFiles = New-Object System.Collections.Generic.List[string]
+$CreatedFiles = New-Object System.Collections.Generic.List[string]
+
+function Invoke-Rollback {
+    Write-UpdateLog "[WARN] Rolling back modified files to previous consistent state..."
+    foreach ($rel in $CreatedFiles) {
+        $dst = Join-Path $Root $rel
+        Remove-Item -Force $dst -ErrorAction SilentlyContinue
+    }
+    foreach ($rel in $BackedUpFiles) {
+        $bak = Join-Path $RollbackDir $rel
+        $dst = Join-Path $Root $rel
+        if (Test-Path $bak) {
+            $d = Split-Path -Parent $dst
+            if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+            Copy-Item -Path $bak -Destination $dst -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Write-UpdateLog "[OK] Rollback complete."
 }
 
 try {
-    $GitDir = Join-Path $Root ".git"
-    if ((Test-Path $GitDir) -and (Get-Command git -ErrorAction SilentlyContinue)) {
-        Write-UpdateLog "[INFO] Updating via git pull --ff-only..."
-        Push-Location $Root
-        try {
-            & git pull --ff-only
-            if ($LASTEXITCODE -ne 0) { throw "git pull failed" }
-            Write-UpdateLog "[OK] git pull completed."
-        } finally {
-            Pop-Location
+    $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File
+    foreach ($file in $StagedFiles) {
+        $rel = $file.FullName.Substring($StageDir.Length).TrimStart('\', '/')
+        # Never overwrite preserved user files if they already exist locally
+        $isPreserved = $false
+        foreach ($pr in $PreserveRelPaths) {
+            if ($rel -ieq $pr) { $isPreserved = $true; break }
         }
-    } else {
-        if (-not $Release) {
-            throw "No .git folder and GitHub Releases API unavailable. Set GITHUB_TOKEN or make the repo public."
-        }
-        $Asset = $Release.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
-        if (-not $Asset) {
-            throw "No .zip asset found in release $LatestTag"
-        }
-        if ($LocalVersion -eq $LatestTag) {
-            Write-UpdateLog "[OK] Already on latest release ($LatestTag)."
-            return
+        $dst = Join-Path $Root $rel
+        if ($isPreserved -and (Test-Path $dst)) {
+            continue
         }
 
-        $CacheDir = Join-Path $Root "_cache"
-        $TmpDir = Join-Path $CacheDir "update_tmp"
-        $ZipPath = Join-Path $CacheDir $Asset.name
-        New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
-        if (Test-Path $TmpDir) { Remove-Item -Recurse -Force $TmpDir }
-
-        Write-UpdateLog "[INFO] Downloading $($Asset.name)..."
-        $DlHeaders = @{ "User-Agent" = "win-dpi-bypass-updater"; "Accept" = "application/octet-stream" }
-        if ($Token) { $DlHeaders["Authorization"] = "Bearer $Token" }
-        Invoke-WebRequest -Uri $Asset.url -Headers $DlHeaders -OutFile $ZipPath -TimeoutSec 60
-
-        Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
-        Get-ChildItem -Path $TmpDir -Recurse -File | ForEach-Object {
-            $rel = $_.FullName.Substring($TmpDir.Length).TrimStart('\', '/')
-            $dst = Join-Path $Root $rel
-            $dstDir = Split-Path -Parent $dst
-            if (-not (Test-Path $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
-            if (Test-Path $dst) {
-                try {
-                    if ((Get-FileHash $_.FullName -Algorithm SHA256).Hash -eq (Get-FileHash $dst -Algorithm SHA256).Hash) {
-                        return
-                    }
-                } catch {}
-            }
+        if (Test-Path $dst) {
             try {
-                Copy-Item -Path $_.FullName -Destination $dst -Force -ErrorAction Stop
-            } catch {
-                if ($_.Exception.Message -match "WinDivert") {
-                    Write-UpdateLog "[WARN] $rel is locked by kernel driver; reboot to apply driver update."
-                } else {
-                    throw
+                if ((Get-FileHash $file.FullName -Algorithm SHA256).Hash -eq (Get-FileHash $dst -Algorithm SHA256).Hash) {
+                    continue
                 }
+            } catch {}
+            $bakPath = Join-Path $RollbackDir $rel
+            $bakDir = Split-Path -Parent $bakPath
+            if (-not (Test-Path $bakDir)) { New-Item -ItemType Directory -Force -Path $bakDir | Out-Null }
+            Copy-Item -Path $dst -Destination $bakPath -Force
+            $BackedUpFiles.Add($rel)
+        } else {
+            $CreatedFiles.Add($rel)
+        }
+
+        $dstDir = Split-Path -Parent $dst
+        if (-not (Test-Path $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
+        try {
+            Copy-Item -Path $file.FullName -Destination $dst -Force -ErrorAction Stop
+        } catch {
+            if ($rel -match 'WinDivert') {
+                Write-UpdateLog "[WARN] $rel is locked by kernel driver; reboot to apply driver update."
+            } else {
+                throw
             }
         }
-        Remove-Item -Recurse -Force $TmpDir
-        Write-UpdateLog "[OK] Updated to $LatestTag"
     }
+
+    # Validate new configuration with --dry-run before finalizing
+    $InstallScript = Join-Path $Root "scripts\install-service.ps1"
+    if ((-not $SkipService) -and (Test-Path $InstallScript)) {
+        Write-UpdateLog "[INFO] Validating updated profile (--dry-run)..."
+        & $InstallScript -ConfOnly
+        if ($LASTEXITCODE -ne 0) {
+            throw "Updated configuration failed winws2 --dry-run validation."
+        }
+    }
+
+    Write-UpdateLog "[OK] Successfully updated NR-BREAK from $LocalNorm to $StagedVer"
 } catch {
     Write-UpdateLog "[ERROR] Update failed: $($_.Exception.Message)"
+    Invoke-Rollback
     throw
 } finally {
-    foreach ($pf in $PreserveFiles) {
-        $dst = Join-Path $Root $pf.Rel
-        $bak = Join-Path $env:TEMP $pf.Bak
-        if (Test-Path $bak) {
-            Copy-Item -Force $bak $dst
-            Remove-Item -Force $bak
+    Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $RollbackDir -ErrorAction SilentlyContinue
+    if ((-not $SkipService) -and $WasRunning) {
+        Write-UpdateLog "[INFO] Restoring service $ServiceName..."
+        $InstallScript = Join-Path $Root "scripts\install-service.ps1"
+        if (Test-Path $InstallScript) {
+            try { & $InstallScript } catch { Start-Service -Name $ServiceName -ErrorAction SilentlyContinue }
+        } else {
+            Start-Service -Name $ServiceName -ErrorAction SilentlyContinue
         }
-    }
-    if ($WasRunning) {
-        Write-UpdateLog "[INFO] Reinstalling and starting service $ServiceName..."
-        & cmd.exe /c "`"$(Join-Path $Root 'service-install.bat')`" --nopause"
     }
 }

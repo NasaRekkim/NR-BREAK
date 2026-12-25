@@ -1,4 +1,5 @@
 #!/bin/sh
+# NR-BREAK Keenetic (OPKG / Entware) Installer — IPv4 (iptables) only
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -6,6 +7,7 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 INSTALL_DIR="/opt/dpi-bypass"
 INIT_SCRIPT="/opt/etc/init.d/S99zz-dpi-bypass"
 NDM_HOOK="/opt/etc/ndm/netfilter.d/100-dpi-bypass.sh"
+PID_FILE="/var/run/nr-break-nfqws2.pid"
 
 ARCH="$(uname -m)"
 case "$ARCH" in
@@ -41,32 +43,51 @@ cp -f "$BIN_SRC" "$INSTALL_DIR/bin/nfqws2"
 chmod +x "$INSTALL_DIR/bin/nfqws2"
 cp -f "$REPO_DIR"/lua/*.lua "$INSTALL_DIR/lua/"
 cp -f "$REPO_DIR"/files/fake/* "$INSTALL_DIR/files/fake/"
-cp -f "$REPO_DIR"/lists/*.txt "$INSTALL_DIR/lists/"
+
+# Copy managed lists while preserving existing user lists and auto-discovered domains
+for f in "$REPO_DIR"/lists/*.txt; do
+    base="$(basename "$f")"
+    case "$base" in
+        user-bypass.txt|user-exclude.txt|domains-auto.txt)
+            if [ ! -f "$INSTALL_DIR/lists/$base" ]; then
+                cp -f "$f" "$INSTALL_DIR/lists/$base"
+            fi
+            ;;
+        *)
+            cp -f "$f" "$INSTALL_DIR/lists/$base"
+            ;;
+    esac
+done
+
 if [ -f "$REPO_DIR/config/profile.args" ]; then
     grep -v '^--wf-' "$REPO_DIR/config/profile.args" | sed "s|{{ROOT}}|$INSTALL_DIR|g" > "$INSTALL_DIR/nfqws2.args"
 fi
-touch "$INSTALL_DIR/lists/user-bypass.txt" "$INSTALL_DIR/lists/user-exclude.txt"
-chmod 666 "$INSTALL_DIR/lists/user-bypass.txt" "$INSTALL_DIR/lists/user-exclude.txt"
-if [ -f "$SCRIPT_DIR/collect-logs.sh" ]; then
-    cp -f "$SCRIPT_DIR/collect-logs.sh" "$INSTALL_DIR/collect-logs.sh"
-    chmod +x "$INSTALL_DIR/collect-logs.sh"
-fi
+
+touch "$INSTALL_DIR/lists/user-bypass.txt" "$INSTALL_DIR/lists/user-exclude.txt" "$INSTALL_DIR/lists/domains-auto.txt" "$INSTALL_DIR/logs/hostlist-auto.log"
+chmod 664 "$INSTALL_DIR/lists/user-bypass.txt" "$INSTALL_DIR/lists/user-exclude.txt" "$INSTALL_DIR/lists/domains-auto.txt" "$INSTALL_DIR/logs/hostlist-auto.log"
+
+for helper in collect-logs.sh update.sh uninstall.sh; do
+    if [ -f "$SCRIPT_DIR/$helper" ]; then
+        cp -f "$SCRIPT_DIR/$helper" "$INSTALL_DIR/$helper"
+        chmod +x "$INSTALL_DIR/$helper"
+    fi
+done
+
 if [ -f "$REPO_DIR/VERSION" ]; then
     cp -f "$REPO_DIR/VERSION" "$INSTALL_DIR/VERSION"
 fi
-touch "$INSTALL_DIR/lists/domains-auto.txt" "$INSTALL_DIR/logs/hostlist-auto.log"
-chmod 666 "$INSTALL_DIR/lists/domains-auto.txt" "$INSTALL_DIR/logs/hostlist-auto.log"
 
 cat > "$INIT_SCRIPT" << EOF
 #!/bin/sh
 
 PATH=/opt/bin:/opt/sbin:/sbin:/bin:/usr/sbin:/usr/bin
 NFQWS2="$INSTALL_DIR/bin/nfqws2"
-LUA="$INSTALL_DIR/lua"
-FAKE="$INSTALL_DIR/files/fake"
-LISTS="$INSTALL_DIR/lists"
+PID_FILE="$PID_FILE"
 QNUM=200
 WAN_IF="$WAN_IF"
+TCP_PORTS="80,443,2053,2083,2087,2096,8443,61088"
+UDP_PORTS_OUT="443,19294:19344,50000:65535"
+UDP_PORTS_IN="443,19294:19344"
 
 load_modules() {
     for m in nfnetlink_queue xt_NFQUEUE xt_connbytes xt_multiport; do
@@ -74,16 +95,41 @@ load_modules() {
     done
 }
 
+is_own_running() {
+    if [ -f "\$PID_FILE" ]; then
+        pid="\$(cat "\$PID_FILE" 2>/dev/null)"
+        if [ -n "\$pid" ] && kill -0 "\$pid" 2>/dev/null; then
+            if [ ! -r "/proc/\$pid/cmdline" ] || grep -q "nfqws2" "/proc/\$pid/cmdline" 2>/dev/null; then
+                return 0
+            fi
+        fi
+    fi
+    return 1
+}
+
+stop_own_process() {
+    if is_own_running; then
+        pid="\$(cat "\$PID_FILE")"
+        kill "\$pid" 2>/dev/null || true
+        sleep 1
+        if kill -0 "\$pid" 2>/dev/null; then
+            kill -9 "\$pid" 2>/dev/null || true
+        fi
+    fi
+    rm -f "\$PID_FILE"
+}
+
+# IPv4 mangle chains (IPv6 is not intercepted on Keenetic)
 add_firewall() {
     iptables -t mangle -N DPI_BYPASS 2>/dev/null || true
     iptables -t mangle -F DPI_BYPASS 2>/dev/null || true
-    iptables -t mangle -A DPI_BYPASS -p tcp -m multiport --dports 80,443,2053,2083,2087,2096,8443 -m connbytes --connbytes 1:12 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass
-    iptables -t mangle -A DPI_BYPASS -p udp -m multiport --dports 443,19294:19344,50000:65535 -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass
+    iptables -t mangle -A DPI_BYPASS -p tcp -m multiport --dports \$TCP_PORTS -m connbytes --connbytes 1:12 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass
+    iptables -t mangle -A DPI_BYPASS -p udp -m multiport --dports \$UDP_PORTS_OUT -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass
 
     iptables -t mangle -N DPI_BYPASS_IN 2>/dev/null || true
     iptables -t mangle -F DPI_BYPASS_IN 2>/dev/null || true
-    iptables -t mangle -A DPI_BYPASS_IN -p tcp -m multiport --sports 80,443,2053,2083,2087,2096,8443 -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass
-    iptables -t mangle -A DPI_BYPASS_IN -p udp -m multiport --sports 443,19294:19344 -m connbytes --connbytes 1:4 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass
+    iptables -t mangle -A DPI_BYPASS_IN -p tcp -m multiport --sports \$TCP_PORTS -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass
+    iptables -t mangle -A DPI_BYPASS_IN -p udp -m multiport --sports \$UDP_PORTS_IN -m connbytes --connbytes 1:4 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass
 
     iptables -t mangle -C POSTROUTING -o \$WAN_IF -j DPI_BYPASS 2>/dev/null || iptables -t mangle -A POSTROUTING -o \$WAN_IF -j DPI_BYPASS
     iptables -t mangle -C PREROUTING -i \$WAN_IF -j DPI_BYPASS_IN 2>/dev/null || iptables -t mangle -A PREROUTING -i \$WAN_IF -j DPI_BYPASS_IN
@@ -99,27 +145,37 @@ del_firewall() {
 }
 
 start() {
-    echo "Starting dpi-bypass (nfqws2)..."
+    echo "Starting NR-BREAK (nfqws2)..."
     load_modules
-    killall -q nfqws2 2>/dev/null || true
+    stop_own_process
     NFQWS_ARGS=\$(tr '\n' ' ' < "$INSTALL_DIR/nfqws2.args")
-    \$NFQWS2 --daemon --qnum=\$QNUM --pidfile=/var/run/nfqws2.pid --user=nobody \$NFQWS_ARGS
+    \$NFQWS2 --daemon --qnum=\$QNUM --pidfile="\$PID_FILE" --user=nobody \$NFQWS_ARGS
     add_firewall
 }
 
 stop() {
-    echo "Stopping dpi-bypass (nfqws2)..."
+    echo "Stopping NR-BREAK (nfqws2)..."
     del_firewall
-    killall -q nfqws2 2>/dev/null || true
-    rm -f /var/run/nfqws2.pid
+    stop_own_process
+}
+
+status() {
+    if is_own_running; then
+        echo "NR-BREAK (nfqws2) is running (PID \$(cat "\$PID_FILE"))."
+        exit 0
+    else
+        echo "NR-BREAK (nfqws2) is stopped."
+        exit 3
+    fi
 }
 
 case "\$1" in
     start) start ;;
     stop) stop ;;
     restart) stop; sleep 1; start ;;
+    status) status ;;
     firewall) add_firewall ;;
-    *) echo "Usage: \$0 {start|stop|restart|firewall}" ;;
+    *) echo "Usage: \$0 {start|stop|restart|status|firewall}" ;;
 esac
 EOF
 chmod +x "$INIT_SCRIPT"
@@ -133,4 +189,4 @@ EOF
 chmod +x "$NDM_HOOK"
 
 "$INIT_SCRIPT" restart
-echo "[OK] Installed and started on $WAN_IF ($ARCH)"
+echo "[OK] Installed and started on $WAN_IF ($ARCH, IPv4)"

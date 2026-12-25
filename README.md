@@ -9,7 +9,7 @@
 
 ## Что умеет
 
-- Обходит DPI для YouTube, Discord, Twitch, Steam, X, Rutracker, Hugging Face и др. через `winws2` и Lua-оркестратор `circular` (при сбое стратегии переключается на следующую без перезапуска службы).
+- Обходит DPI для YouTube, Discord, Twitch, Steam, Hunt: Showdown (CryCloud TCP `61088`), X, Rutracker, Hugging Face и др. через `winws2` (`zapret2 v1.0.9`) и Lua-оркестратор `circular` (при сбое стратегии переключается на следующую без перезапуска службы).
 - Игровые TCP/UDP-порты матчей (PUBG `7000–8999`, Source/CS2 `27015`, Aion `7777`) не фильтруются; по UDP перехватываются только `443` (QUIC) и `19294–19344, 50000–65535` (с фильтром `--filter-l7=discord,stun` для голоса Discord).
 - Голос Discord использует 1200-байтный QUIC Initial фейк без обрезки по числу пакетов (`discord_ip_discovery,stun`) и отдельный профиль для `discord.media` (`2053,2083,2087,2096,8443`).
 - Опциональный шлюз `Tor + Snowflake` (`127.0.0.1:9050`) для Telegram — по умолчанию выключен, при первом включении скачивает `Tor Expert Bundle 16.0.4` и проверяет его SHA256.
@@ -42,12 +42,13 @@
 - `run-smart.bat` / `run-debug.bat` — запуск в окне без службы из общего профиля `config/profile.args`
 - `check.bat` — проверка доступности 12 сервисов
 - `gateway.bat` — управление шлюзом `127.0.0.1:9050`
-- `scripts/spotify-proxy.ps1` — подбор прокси для Spotify (`-Disable` чтобы отключить)
-- `collect-logs.bat` — сбор логов в zip на Рабочий стол
+- `scripts/spotify-proxy.ps1` — подбор прокси для Spotify (`-CustomProxy host:port` для своего доверенного прокси, `-Disable` для восстановления исходных настроек)
+- `collect-logs.bat` — сбор логов в zip на Рабочий стол (логи Discord исключены по умолчанию; добавьте `-IncludeDiscord` при необходимости)
+- `update.bat` — проверяемое обновление по `SHA256SUMS.txt` с автоматическим откатом при ошибке
 
 ## Keenetic (OPKG / Entware)
 
-Для роутеров выпускается отдельный архив `NR-BREAK-v*-keenetic.tar.gz` (требуется OPKG и «Модули ядра Netfilter» / `NFQUEUE`). Конфигурация генерируется из общего `config/profile.args`.
+Для роутеров выпускается отдельный архив `NR-BREAK-v*-keenetic.tar.gz` (требуется OPKG и «Модули ядра Netfilter» / `NFQUEUE`). Конфигурация генерируется из общего `config/profile.args`, управление процессом идёт по PID-файлу `/var/run/nr-break-nfqws2.pid`, а перехват работает по **IPv4 (`iptables`)** — поддержка IPv6 (`ip6tables`) на Keenetic пока не заявляется. Обновление роутера (`keenetic/update.sh`) скачивает релизный `-keenetic.tar.gz`, проверяет `SHA256SUMS.txt` до остановки и откатывается при ошибке.
 
 ```sh
 chmod +x /opt/tmp/NR-BREAK/keenetic/install.sh

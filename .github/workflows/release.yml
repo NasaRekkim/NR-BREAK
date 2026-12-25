@@ -33,14 +33,16 @@ jobs:
           if ($ver -ne $tag) { throw "Tag $tag != VERSION $ver" }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-service.ps1 -ConfOnly
 
-      - name: Cargo clippy check
+      - name: Cargo clippy and unit tests
         working-directory: app/src-tauri
-        run: cargo clippy -- -D warnings
+        run: |
+          cargo clippy -- -D warnings
+          cargo test
 
       - name: Install Tauri CLI and build NSIS
         working-directory: app
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run tauri -- build --bundles nsis
 
       - name: Upload built installer and binary

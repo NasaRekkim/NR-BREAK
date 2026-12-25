@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
   pull_request:
 
 jobs:
@@ -17,15 +18,36 @@ jobs:
           VER=$(tr -d '\r\n' < VERSION)
           CARGO_VER=$(grep -m1 '^version' app/src-tauri/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
           TAURI_VER=$(grep -m1 '"version"' app/src-tauri/tauri.conf.json | sed -E 's/.*"version": "([^"]+)".*/\1/')
-          echo "VERSION=$VER Cargo=$CARGO_VER Tauri=$TAURI_VER"
+          PKG_VER=$(grep -m1 '"version"' app/package.json | sed -E 's/.*"version": "([^"]+)".*/\1/')
+          echo "VERSION=$VER Cargo=$CARGO_VER Tauri=$TAURI_VER Package=$PKG_VER"
           test "$VER" = "$CARGO_VER"
           test "$VER" = "$TAURI_VER"
+          test "$VER" = "$PKG_VER"
+          test -s app/package-lock.json
 
-      - name: Shell syntax check (Keenetic)
+      - name: Verify bundled binaries against THIRD_PARTY_NOTICES.md
+        run: |
+          for bin in \
+            bin/win/winws2.exe \
+            bin/linux-arm64/nfqws2 \
+            bin/linux-mipsel/nfqws2 \
+            bin/win/WinDivert64.sys \
+            bin/win/WinDivert.dll \
+            bin/win/cygwin1.dll; do
+            actual=$(sha256sum "$bin" | awk '{print tolower($1)}')
+            if ! grep -qi "$actual" THIRD_PARTY_NOTICES.md; then
+              echo "SHA-256 mismatch for $bin ($actual not found in THIRD_PARTY_NOTICES.md)"
+              exit 1
+            fi
+            echo "OK $bin ($actual)"
+          done
+
+      - name: Shell and JS syntax checks
         run: |
           for f in keenetic/*.sh; do
             sh -n "$f"
           done
+          node --check app/ui/app.js
 
       - name: Check profile template
         run: |
@@ -44,16 +66,25 @@ jobs:
         with:
           workspaces: app/src-tauri
 
-      - name: Cargo fmt and clippy
+      - name: Cargo fmt, clippy, and unit tests
         working-directory: app/src-tauri
         run: |
           cargo fmt --check
           cargo clippy -- -D warnings
+          cargo test
+
+      - name: Upload Cargo.lock if generated
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cargo-lock
+          path: app/src-tauri/Cargo.lock
+          if-no-files-found: ignore
 
       - name: PowerShell syntax check
         shell: pwsh
         run: |
-          Get-ChildItem scripts/*.ps1 | ForEach-Object {
+          Get-ChildItem scripts/*.ps1, tests/*.ps1 | ForEach-Object {
             $err = $null; $tok = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tok, [ref]$err)
             if ($err.Count -gt 0) {
@@ -61,6 +92,10 @@ jobs:
               exit 1
             }
           }
+
+      - name: Run updater unit tests
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests/test-updater.ps1
 
       - name: Validate winws2 profile (--dry-run)
         shell: powershell

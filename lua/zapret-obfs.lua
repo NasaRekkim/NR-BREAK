@@ -49,7 +49,7 @@ function wgobfs(ctx, desync)
 		error("wgobfs: padmin>padmax")
 	end
 	if (desync.l7payload=="wireguard_initiation" or desync.l7payload=="wireguard_response" or desync.l7payload=="wireguard_cookie") and #desync.dis.payload<65506 then
-		DLOG("wgobfs: encrypting '"..desync.l7payload.."'. size "..#desync.dis.payload)
+		if b_debug then DLOG("wgobfs: encrypting '"..desync.l7payload.."'. size "..#desync.dis.payload) end
 		local key = genkey()
 		-- in aes-gcm every message require it's own crypto secure random iv
 		-- encrypting more than one message with the same iv is considered catastrophic failure
@@ -122,13 +122,13 @@ function ippxor(ctx, desync)
 
 	local bdxor = need_dxor(desync.dis)
 	if bdxor then
-		DLOG("ippxor: dataxor size="..#desync.dis.payload)
+		if b_debug then DLOG("ippxor: dataxor size="..#desync.dis.payload) end
 		dxor(desync.dis)
 	end
 
 	local l3_from = ip_proto_l3(desync.dis)
 	local l3_to = bitxor(l3_from, ippxor)
-	DLOG("ippxor: "..l3_from.." => "..l3_to)
+	if b_debug then DLOG("ippxor: "..l3_from.." => "..l3_to) end
 	fix_ip_proto(desync.dis, l3_to)
 
 	if	(not bdxor and dataxor or desync.arg.rebuild) and
@@ -276,7 +276,7 @@ function udp2icmp(ctx, desync)
 			else
 				-- cgnat changes identifier. save it in the end of the packet, expand packet size by 2
 				desync.dis.payload = desync.dis.payload .. bu16(id)
-				DLOG("udp2icmp: expanding udp size to "..#desync.dis.payload)
+				if b_debug then DLOG("udp2icmp: expanding udp size to "..#desync.dis.payload) end
 			end
 		end
 		desync.dis.icmp = {
@@ -300,7 +300,7 @@ function udp2icmp(ctx, desync)
 
 			pm = bitxor(u16(desync.dis.payload,#desync.dis.payload-1),pl) -- use right 2 bytes
 			desync.dis.payload = string.sub(desync.dis.payload,1,-3) -- shrink right 2 bytes
-			DLOG("udp2icmp: shrinking udp size to "..#desync.dis.payload)
+			if b_debug then DLOG("udp2icmp: shrinking udp size to "..#desync.dis.payload) end
 
 			-- keep original icmp identifier indexed by ip/port tuple
 			local map_id = (desync.dis.ip6 and desync.dis.ip6.ip6_src or desync.dis.ip.ip_src)..
@@ -386,7 +386,7 @@ function synhide(ctx, desync)
 	else
 		magic = "x2"
 	end
-	DLOG("synhide: magic="..magic)
+	if b_debug then DLOG("synhide: magic="..magic) end
 
 	local x2
 	if desync.arg.x2 then
@@ -433,7 +433,7 @@ function synhide(ctx, desync)
 	local function make_magic(client)
 		local m
 		-- use client seq0
-		m = client and desync.dis.tcp.th_seq or desync.dis.tcp.th_ack-1
+		m = client and desync.dis.tcp.th_seq or u32add(desync.dis.tcp.th_ack,-1)
 		m = bitxor(bitrshift(m,16),bitand(m,0xFFFF))
 		if m==0 then
 			-- 0 is not acceptable
@@ -451,7 +451,8 @@ function synhide(ctx, desync)
 		local r = false
 		xorhdr()
 		if magic=="tsecr" then
-			r = make_magic(client)==u16(string.sub(desync.dis.tcp.options[tsidx].data,7))
+			r = #desync.dis.tcp.options[tsidx].data==8 and
+				make_magic(client)==u16(string.sub(desync.dis.tcp.options[tsidx].data,7))
 		elseif magic=="x2" then
 			r = bitand(desync.dis.tcp.th_x2, x2)~=0
 		elseif magic=="urp" then
@@ -496,7 +497,7 @@ function synhide(ctx, desync)
 		-- client sent
 		local ttl = tonumber(desync.dis.ip and desync.arg.ghost or (desync.dis.ip6 and desync.arg.ghost6))
 		if ttl then
-			DLOG("synhide: punch NAT hole with ttl="..ttl)
+			if b_debug then DLOG("synhide: punch NAT hole with ttl="..ttl) end
 			local dis = deepcopy(desync.dis)
 			if dis.ip then
 				dis.ip.ip_ttl = ttl

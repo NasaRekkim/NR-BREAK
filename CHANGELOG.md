@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to **NR-BREAK** are documented in this file.
+
+## [1.4.0] - 2026-12-25
+
+### Core & Dependencies
+- Updated bundled `zapret2` (`winws2.exe`, `nfqws2` for `linux-arm64` and `linux-mipsel`, and all 6 upstream `lua/zapret-*.lua` libraries) as a coherent set from `v1.0.7` to `v1.0.9` (`7ed89108`), verified against upstream `sha256sum.txt`.
+- Documented exact upstream tag, commit SHA, and SHA-256 digests for all bundled Windows and Linux binaries in `THIRD_PARTY_NOTICES.md`, enforced automatically in CI.
+- Added `app/package-lock.json` and `app/src-tauri/Cargo.lock` for reproducible builds (`npm ci`, `cargo --locked`).
+
+### Verified Updaters & Rollback
+- Rewrote `scripts/update.ps1`: downloads portable `.zip` + `SHA256SUMS.txt`, validates SHA-256 and archive integrity in a staging directory **before** stopping `win-dpi-bypass`, normalizes semver (`v1.4.0` vs `1.4.0`), refuses downgrades/same-version loops without `-Force`, backs up modified files, validates with `winws2 --dry-run`, and automatically rolls back on any failure.
+- Rewrote `keenetic/update.sh`: downloads the dedicated `NR-BREAK-*-keenetic.tar.gz` release package + `SHA256SUMS.txt`, verifies SHA-256 before modifying `/opt/dpi-bypass`, backs up and restores on failure, and preserves `user-bypass.txt`, `user-exclude.txt`, and `domains-auto.txt`.
+- Hardened `keenetic/install.sh`: replaced `killall nfqws2` with PID-file ownership (`/var/run/nr-break-nfqws2.pid`), preserved existing user lists on reinstall, added TCP port `61088` to match `config/profile.args`, added `status` action, and documented IPv4 (`iptables`) scope.
+
+### Service Safety, Privacy, Spotify & UI
+- Avoid stopping `WinDivert` when foreign consumers (`winws`, `goodbyedpi`, `byedpi`) outside NR-BREAK's directory are active.
+- Updated `scripts/spotify-proxy.ps1`: backs up original `network.proxy.*` prefs and restores them on `-Disable`, and adds `-CustomProxy host:port` for trusted user proxies.
+- Updated `scripts/collect-logs.ps1`: excludes third-party Discord logs by default (opt-in via `-IncludeDiscord`), masks local username/profile paths, and prints a bundle file preview.
+- Updated UI status wording from «Защита активна» to explicit service states («Обход активен · служба работает», «Запуск службы...», «Остановка службы...», «Обход отключён»).
+- Added Rust unit tests (`cargo test`) and PowerShell updater/rollback tests (`tests/test-updater.ps1`) in CI.
+
+## [1.3.4] - 2026-12-19
+- Squashed repository history under `NasaRekkim` and removed legacy tags.
+- Added Hunt: Showdown CryCloud domains (`huntshowdown.com`, `crytek.com`, `easy.ac`) and isolated TCP `61088` profile.
+- Added `speedtest.net`, `ooklaserver.net`, `catbox.moe`, `files.catbox.moe` to `lists/domains-bypass.txt`.
+- Parallel 40-thread Spotify SOCKS5 finder and in-window confirmation modal (`380x640`).

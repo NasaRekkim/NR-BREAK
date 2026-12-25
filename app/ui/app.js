@@ -24,13 +24,13 @@ async function refreshStatus() {
     if (st.dpi_running) {
       btn.classList.add('active');
       lbl.textContent = 'ОТКЛЮЧИТЬ';
-      txt.textContent = 'Защита активна (фоновая служба)';
+      txt.textContent = 'Обход активен · служба работает';
       txt.classList.add('on');
       dot.className = 'dot on';
     } else {
       btn.classList.remove('active');
       lbl.textContent = 'ПОДКЛЮЧИТЬ';
-      txt.textContent = 'Защита отключена';
+      txt.textContent = 'Обход отключён';
       dot.className = 'dot';
     }
 
@@ -105,8 +105,13 @@ async function toggleBypass() {
   if (!invoke) return;
   const btn = document.getElementById('powerBtn');
   const txt = document.getElementById('statusText');
+  const dot = document.getElementById('dpiDot');
   const autostart = document.getElementById('autostartToggle').checked;
+  const wasActive = btn.classList.contains('active');
   btn.classList.add('busy');
+  txt.classList.remove('on', 'err');
+  txt.textContent = wasActive ? 'Остановка службы...' : 'Запуск службы...';
+  dot.className = 'dot boot';
   try {
     await invoke('toggle_dpi', { stopConflicts: false, autostart });
     await refreshStatus();
