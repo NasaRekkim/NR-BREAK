@@ -44,7 +44,7 @@ if exist "lists\domains-auto.txt" (
 )
 
 echo ==============================================================================
-echo    NR-BREAK [%APP_VER%] - Панель управления (by MaxRekkim)
+echo    NR-BREAK [%APP_VER%] - Панель управления (by NasaRekkim)
 echo ==============================================================================
 echo   Служба Windows:  !SVC_STATUS!
 echo   Процесс ядра:    !PROC_STATUS!
