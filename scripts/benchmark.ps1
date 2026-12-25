@@ -98,12 +98,13 @@ $JsonPath = Join-Path $LogsDir "benchmark-$Label-$Stamp.json"
 $MdPath = Join-Path $LogsDir "benchmark-$Label-$Stamp.md"
 [System.IO.File]::WriteAllText($JsonPath, ($ReportObj | ConvertTo-Json -Depth 5), $Utf8NoBom)
 
+$BT = [char]96
 $Md = New-Object System.Collections.Generic.List[string]
 $Md.Add("# NR-BREAK Field Benchmark ($Label)")
 $Md.Add("")
 $Md.Add("- **Date (UTC):** $($ReportObj.timestamp_utc)")
-$Md.Add("- **Version:** `v$Version` | **Service:** `$SvcStatus` | **winws2 RAM:** `$MemMb MB` | **CPU:** `$CpuSec s`")
-$Md.Add("- **Tor Gateway (`127.0.0.1:9050`):** `$TorStatus` (`$TorMs ms` to `api.telegram.org`)")
+$Md.Add("- **Version:** ${BT}v$Version${BT} | **Service:** ${BT}$SvcStatus${BT} | **winws2 RAM:** ${BT}$MemMb MB${BT} | **CPU:** ${BT}$CpuSec s${BT}")
+$Md.Add("- **Tor Gateway (${BT}127.0.0.1:9050${BT}):** ${BT}$TorStatus${BT} (${BT}$TorMs ms${BT} to ${BT}api.telegram.org${BT})")
 $Md.Add("")
 $Md.Add("> Note: Table below measures HTTP/TLS reachability only. Record manual checks for YouTube 4K playback, Discord WebRTC voice, and Hunt: Showdown CryCloud login separately.")
 $Md.Add("")
