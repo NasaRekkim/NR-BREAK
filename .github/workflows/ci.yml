@@ -81,6 +81,21 @@ jobs:
           path: origin-evidence/
           if-no-files-found: warn
 
+  upstream-engine-origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compare bundled engines against declared upstream releases
+        run: python3 scripts/verify-engine-origin.py --output engine-origin-evidence
+      - name: Preserve engine origin evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine-origin-evidence
+          path: engine-origin-evidence/engine-comparison.txt
+          if-no-files-found: warn
+
   windows-verify:
     runs-on: windows-latest
     steps:

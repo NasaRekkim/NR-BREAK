@@ -10,3 +10,6 @@
 *.conf text eol=crlf
 *.lua text eol=lf
 *.sh text eol=lf
+
+# Preserve upstream license texts byte-for-byte on all platforms.
+LICENSES/*.txt text eol=lf
