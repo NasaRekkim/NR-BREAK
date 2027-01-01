@@ -98,6 +98,13 @@ jobs:
             lua/zapret-lib.lua lua/zapret-antidpi.lua lua/zapret-auto.lua lua/custom-dpi.lua \
             LICENSE LICENSES THIRD_PARTY_NOTICES.md VERSION SBOM.spdx.json
 
+      - name: Verify Cygwin corresponding source and include it in release assets
+        run: |
+          origin=$(mktemp -d)
+          python3 scripts/verify-cygwin-source.py --output "$origin"
+          cp "$origin/cygwin-3.4.10-1-src.tar.xz" dist/
+          rm -rf "$origin"
+
       - name: Generate SHA256SUMS
         run: (cd dist && sha256sum * > SHA256SUMS.txt)
 

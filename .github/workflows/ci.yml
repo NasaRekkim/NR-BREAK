@@ -72,29 +72,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Compare bundled DLL with upstream mirror package
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p origin-evidence
-          base=https://ftp.cvut.cz/mirrors/cygwin.com/x86_64/release/cygwin
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 30000000 "$base/cygwin-3.4.10-1.tar.xz" -o origin-evidence/cygwin-3.4.10-1.tar.xz
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib, tarfile
-          root = Path("origin-evidence")
-          local = hashlib.sha256(Path("bin/win/cygwin1.dll").read_bytes()).hexdigest()
-          with tarfile.open(root / "cygwin-3.4.10-1.tar.xz", "r:xz") as archive:
-              members = [m for m in archive if m.isfile() and m.name.lstrip("./") == "usr/bin/cygwin1.dll"]
-              if len(members) != 1:
-                  raise SystemExit("Expected exactly one DLL in the upstream package")
-              upstream = hashlib.sha256(archive.extractfile(members[0]).read()).hexdigest()
-          report = f"Bundled DLL SHA-256: {local}\nMirror DLL SHA-256: {upstream}\nMatch: {local == upstream}\n"
-          (root / "dll-comparison.txt").write_text(report)
-          print(report)
-          if local != upstream:
-              raise SystemExit("DLL does not match the candidate version; do not claim corresponding source")
-          PY
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 30000000 "$base/cygwin-3.4.10-1-src.tar.xz" -o origin-evidence/cygwin-3.4.10-1-src.tar.xz
-          (cd origin-evidence && sha256sum *.tar.xz > archive-sha256.txt)
+        run: python3 scripts/verify-cygwin-source.py --output origin-evidence
       - name: Preserve provenance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
