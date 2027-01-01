@@ -1,6 +1,6 @@
 ﻿# ==============================================================================
 # NR-BREAK - Experimental Opt-In SOCKS5 Proxy Helper for Spotify (v1.4.0+)
-# Supports trusted user-specified proxy (-CustomProxy) or public SOCKS5 search.
+# Requires an explicitly supplied trusted proxy (-CustomProxy).
 # Backs up original network.proxy.* prefs and restores them on -Disable.
 # ==============================================================================
 param(
@@ -49,113 +49,27 @@ if ($Disable) {
         if ($origLines.Count -gt 0) {
             $lines += $origLines
         }
-        Remove-Item -Force $BackupFile -ErrorAction SilentlyContinue
         Write-Host "[OK] Восстановлены исходные настройки прокси Spotify из бэкапа." -ForegroundColor Green
     } else {
         $lines += "network.proxy.mode=1"
         Write-Host "[OK] Прокси для Spotify отключён (network.proxy.mode=1)." -ForegroundColor Green
     }
     [System.IO.File]::WriteAllLines($PrefsPath, $lines, $Utf8NoBom)
+    Remove-Item -Force $BackupFile -ErrorAction SilentlyContinue
     Remove-Item -Force $Marker -ErrorAction SilentlyContinue
     Remove-Item -Force $OldMarker -ErrorAction SilentlyContinue
     exit 0
 }
 
-$Chosen = ""
-if ($CustomProxy -and $CustomProxy.Trim() -ne "") {
-    $cp = $CustomProxy.Trim()
-    if ($cp -notmatch '^[a-zA-Z0-9\.\-]+:\d+$') {
-        throw "Неверный формат прокси '$cp'. Ожидается host:port (например 127.0.0.1:1080)."
-    }
-    $Chosen = $cp
-    Write-Host "[INFO] Используется доверенный пользовательский SOCKS5: $Chosen" -ForegroundColor Cyan
-} else {
-    Write-Host "[INFO] Загрузка списка публичных SOCKS5-прокси..." -ForegroundColor Cyan
-    $Sources = @(
-        @{ Url = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=socks5&timeout=4000&country=all"; Limit = 200 },
-        @{ Url = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt"; Limit = 200 },
-        @{ Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt"; Limit = 150 },
-        @{ Url = "https://raw.githubusercontent.com/hookzof/socks5_list/master/proxy.txt"; Limit = 150 }
-    )
-
-    $Seen = New-Object System.Collections.Generic.HashSet[string]
-    $Candidates = New-Object System.Collections.Generic.List[string]
-    foreach ($src in $Sources) {
-        $raw = & curl.exe -sL --max-time 6 $src.Url
-        if ($raw) {
-            $added = 0
-            foreach ($line in ($raw -split "\r?\n")) {
-                $t = $line.Trim()
-                if ($t -match '^\d+\.\d+\.\d+\.\d+:\d+$' -and $Seen.Add($t)) {
-                    $Candidates.Add($t)
-                    $added++
-                }
-                if ($added -ge $src.Limit) { break }
-            }
-        }
-    }
-
-    if ($Candidates.Count -eq 0) {
-        throw "Не удалось загрузить список прокси."
-    }
-
-    Write-Host "[INFO] Параллельная проверка прокси для Spotify ($($Candidates.Count) шт.)..." -ForegroundColor Cyan
-    $Fallback = ""
-    $BatchSize = 80
-    $Pool = [runspacefactory]::CreateRunspacePool(1, 40)
-    $Pool.Open()
-
-    try {
-        for ($offset = 0; $offset -lt $Candidates.Count; $offset += $BatchSize) {
-            $end = [Math]::Min($offset + $BatchSize - 1, $Candidates.Count - 1)
-            $batch = $Candidates[$offset..$end]
-            $jobs = foreach ($px in $batch) {
-                $ps = [powershell]::Create().AddScript({
-                    param($px)
-                    $r1 = & curl.exe -s -o NUL -w "%{http_code}" --socks5-hostname $px --max-time 4 "https://apresolve.spotify.com/?type=accesspoint"
-                    if ($r1 -eq "200") {
-                        $r3 = & curl.exe -s -o NUL -w "%{http_code}" --socks5-hostname $px --max-time 5 "https://login5.spotify.com"
-                        $r2 = & curl.exe -sI -o NUL -w "%{http_code}" --socks5-hostname $px --max-time 5 "https://open.spotify.com"
-                        $openOk = ($r2 -eq "200" -or $r2 -eq "301" -or $r2 -eq "302")
-                        $loginOk = ($r3 -eq "200" -or $r3 -eq "404")
-                        if ($openOk -and $loginOk) {
-                            return [PSCustomObject]@{ Proxy = $px; Score = 2 }
-                        }
-                        if ($openOk -or $loginOk) {
-                            return [PSCustomObject]@{ Proxy = $px; Score = 1 }
-                        }
-                    }
-                    return $null
-                }).AddArgument($px)
-                $ps.RunspacePool = $Pool
-                [PSCustomObject]@{ PS = $ps; Handle = $ps.BeginInvoke() }
-            }
-
-            foreach ($j in $jobs) {
-                $res = $j.PS.EndInvoke($j.Handle)
-                $j.PS.Dispose()
-                if ($res) {
-                    $item = $res | Select-Object -First 1
-                    if ($item.Score -eq 2 -and -not $Chosen) {
-                        $Chosen = $item.Proxy
-                    } elseif ($item.Score -eq 1 -and -not $Fallback) {
-                        $Fallback = $item.Proxy
-                    }
-                }
-            }
-
-            if ($Chosen) { break }
-        }
-    } finally {
-        $Pool.Close()
-        $Pool.Dispose()
-    }
-
-    if (-not $Chosen) { $Chosen = $Fallback }
-    if (-not $Chosen) {
-        throw "Не удалось найти прокси, пропускающий сервисы Spotify (apresolve/open/login5)."
-    }
+$Chosen = $CustomProxy.Trim()
+if ([string]::IsNullOrWhiteSpace($Chosen) -or $Chosen -notmatch '^[a-zA-Z0-9.\-]+:([0-9]{1,5})$') {
+    throw "Укажите доверенный SOCKS5-прокси в формате host:port. Автоматический поиск публичных прокси отключён."
 }
+$Port = [int]$Matches[1]
+if ($Port -lt 1 -or $Port -gt 65535) {
+    throw "Порт прокси должен быть от 1 до 65535."
+}
+Write-Host "[INFO] Используется пользовательский SOCKS5: $Chosen" -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 $ExistingPrefs = @(Get-Content $PrefsPath)

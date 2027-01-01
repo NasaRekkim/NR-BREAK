@@ -52,12 +52,13 @@ pub fn run_spotify_script(
     ];
     if disable {
         args.push("-Disable".to_string());
-    } else if let Some(px) = custom_proxy {
-        let trimmed = px.trim();
-        if !trimmed.is_empty() {
-            args.push("-CustomProxy".to_string());
-            args.push(trimmed.to_string());
+    } else {
+        let proxy = custom_proxy.as_deref().map(str::trim).unwrap_or_default();
+        if proxy.is_empty() {
+            return Err("Укажите доверенный прокси host:port.".to_string());
         }
+        args.push("-CustomProxy".to_string());
+        args.push(proxy.to_string());
     }
 
     let out = Command::new("powershell.exe")

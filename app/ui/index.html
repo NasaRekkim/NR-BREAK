@@ -274,10 +274,10 @@
     <div class="card">
       <div class="card-info">
         <div class="card-title">Spotify без VPN <span class="badge exp">эксп.</span></div>
-        <div id="spotifySub" class="card-sub">Публичный SOCKS5 · выключено</div>
+        <div id="spotifySub" class="card-sub">Пользовательский SOCKS5 · выключено</div>
       </div>
       <div class="controls-row">
-        <button id="spotifyBtn" class="mini-btn">Найти</button>
+        <button id="spotifyBtn" class="mini-btn">Настроить</button>
         <button id="spotifyOffBtn" class="mini-btn">Откл.</button>
       </div>
     </div>
@@ -299,6 +299,7 @@
     <div class="modal-card">
       <div id="confirmTitle" class="modal-title">Подтверждение</div>
       <div id="confirmMessage" class="modal-body"></div>
+      <input id="confirmProxyInput" aria-label="Адрес доверенного SOCKS5-прокси" type="text" placeholder="host:port" autocomplete="off" spellcheck="false" hidden style="box-sizing:border-box;width:100%;margin-bottom:12px;padding:8px;border:1px solid var(--muted);border-radius:8px;background:transparent;color:inherit;" />
       <div class="modal-actions">
         <button id="confirmCancelBtn" class="modal-btn secondary">Отмена</button>
         <button id="confirmOkBtn" class="modal-btn primary">Продолжить</button>

@@ -6,6 +6,7 @@
 # ==============================================================================
 param(
     [switch]$SkipDoH,
+    [switch]$ConfigureDoH,
     [switch]$AddDefenderExclusion,
     [switch]$NoStartService,
     [switch]$NoLaunch,
@@ -30,6 +31,7 @@ if (-not (Test-IsAdmin)) {
         Write-Host "[INFO] Запрос прав администратора (UAC)..." -ForegroundColor Cyan
         $passArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Elevated")
         if ($SkipDoH) { $passArgs += "-SkipDoH" }
+        if ($ConfigureDoH) { $passArgs += "-ConfigureDoH" }
         if ($AddDefenderExclusion) { $passArgs += "-AddDefenderExclusion" }
         if ($NoStartService) { $passArgs += "-NoStartService" }
         if ($NoLaunch) { $passArgs += "-NoLaunch" }
@@ -99,19 +101,11 @@ try {
     Write-Host "  NR-BREAK - Автоматическая установка (Windows x64)" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
 
-    if (-not $SkipDoH) {
-        $doDoh = $true
-        if (-not $Silent) {
-            $ans = Read-Host "Настроить DNS/DoH (8.8.8.8 + 1.1.1.1) в Windows? [Y/n]"
-            if ($ans -match '^[nNнН]') { $doDoh = $false }
-        }
-        if ($doDoh) {
-            Enable-WindowsDoH
-        } else {
-            Write-Host "[INFO] Настройка DNS/DoH пропущена пользователем." -ForegroundColor Gray
-        }
-    } else {
-        Write-Host "[1/4] Настройка DNS/DoH пропущена (-SkipDoH)." -ForegroundColor Gray
+    # Network settings are unchanged unless explicitly requested, and only after installation.
+    $doDoh = $ConfigureDoH.IsPresent -and -not $SkipDoH.IsPresent
+    if (-not $Silent -and -not $SkipDoH -and -not $ConfigureDoH) {
+        $ans = Read-Host "Настроить DNS/DoH после установки? [y/N]"
+        $doDoh = $ans -match '^[yYдД]'
     }
 
     # Step 2: Query GitHub Releases and download verified NSIS installer
@@ -153,20 +147,9 @@ try {
     }
     Write-Host "[OK] Релиз $Tag проверен по SHA-256 ($Actual)." -ForegroundColor Green
 
-    # Optional opt-in Defender exclusion (only on explicit flag or user confirmation)
     $InstallDir = "C:\Program Files\NR-BREAK"
-    $addExcl = $AddDefenderExclusion.IsPresent
-    if (-not $addExcl -and -not $Silent) {
-        $ansEx = Read-Host "Добавить '$InstallDir' в исключения Windows Defender (если антивирус ругается на WinDivert)? [y/N]"
-        if ($ansEx -match '^[yYдД]') { $addExcl = $true }
-    }
-    if ($addExcl) {
-        try {
-            Add-MpPreference -ExclusionPath $InstallDir -ErrorAction Stop
-            Write-Host "[OK] Исключение Windows Defender добавлено: $InstallDir" -ForegroundColor Green
-        } catch {
-            Write-Host "[WARN] Не удалось добавить исключение Defender: $($_.Exception.Message)" -ForegroundColor Yellow
-        }
+    if ($AddDefenderExclusion) {
+        Write-Warning "Флаг -AddDefenderExclusion устарел и игнорируется. Настройки Windows Defender не изменяются."
     }
 
     # Step 3: Silent perMachine NSIS installation (preserves user-*.txt via hooks.nsh)
@@ -193,6 +176,10 @@ try {
         }
     } else {
         Write-Host "[4/4] Запуск службы пропущен (-NoStartService)." -ForegroundColor Gray
+    }
+
+    if ($doDoh -and ($NoStartService -or ($svc -and $svc.Status -eq "Running"))) {
+        Enable-WindowsDoH
     }
 
     $ExePath = Join-Path $InstallDir "nr-break.exe"

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Require a trusted user-supplied Spotify proxy; remove public proxy discovery.
+- Stop creating antivirus exclusions and make bootstrap DNS changes opt-in.
+- Add isolated proxy tests, dependency audit workflow and English maintenance documentation.
+- Document outstanding trust, privacy and privilege-separation work.
+
 All notable changes to **NR-BREAK** are documented in this file.
 
 ## [2.0.0] - 2026-12-25

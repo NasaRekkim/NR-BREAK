@@ -1,5 +1,7 @@
 # NR-BREAK
 
+[English documentation](README.en.md)
+
 Локальная платформа управления обходом DPI для Windows (`winws2` + Lua) и роутеров Keenetic (`nfqws2` / Entware) на базе `zapret2 v1.0.9` с интерфейсом на Tauri.
 
 [![Release](https://img.shields.io/github/v/release/NasaRekkim/NR-BREAK?style=flat-square)](https://github.com/NasaRekkim/NR-BREAK/releases/latest)
@@ -17,7 +19,7 @@
 
 **Опциональные и экспериментальные модули (выключены по умолчанию):**
 - **Шлюз `Tor + Snowflake` (`127.0.0.1:9050`, опционально):** для Telegram и Geo-IP ограничений; при первом включении скачивает `Tor Expert Bundle 16.0.4` и проверяет его SHA-256.
-- **Spotify без VPN (`scripts/spotify-proxy.ps1`, эксперимент):** прописывает доверенный пользовательский (`-CustomProxy host:port`) или публичный не-Tor SOCKS5-прокси в настройки десктопного Spotify, сохраняя резервную копию исходных настроек для восстановления при отключении.
+- **Spotify без VPN (`scripts/spotify-proxy.ps1`, эксперимент):** прописывает доверенный пользовательский (`-CustomProxy host:port`) SOCKS5-прокси в настройки десктопного Spotify, сохраняя резервную копию исходных настроек для восстановления при отключении.
 
 ## Быстрая установка в одну команду (Windows 10/11 x64)
 
@@ -29,12 +31,12 @@ irm https://raw.githubusercontent.com/NasaRekkim/NR-BREAK/main/scripts/install.p
 
 Что делает открытый скрипт [scripts/install.ps1](scripts/install.ps1):
 1. Запрашивает права администратора (UAC).
-2. Предлагает включить **DNS + DoH** (`8.8.8.8`, `1.1.1.1` с безопасным fallback на UDP) на активном интерфейсе Windows (можно пропустить флагом `-SkipDoH`).
+2. Оставляет DNS без изменений по умолчанию. Настройка DNS/DoH доступна по явному согласию или флагу `-ConfigureDoH` после успешной установки.
 3. Скачивает последний установщик `NR-BREAK_*_x64-setup.exe` и `SHA256SUMS.txt` из GitHub Releases и **проверяет SHA-256 до запуска**.
-4. Спрашивает, нужно ли добавить `C:\Program Files\NR-BREAK` в исключения Windows Defender (только по вашему согласию или с флагом `-AddDefenderExclusion`).
+4. Не меняет параметры Windows Defender; устаревший флаг `-AddDefenderExclusion` игнорируется.
 5. Устанавливает `NR-BREAK` в `C:\Program Files\NR-BREAK` (сохраняя ваши `user-*.txt`), запускает службу `win-dpi-bypass` и открывает приложение.
 
-Для полностью тихой установки без вопросов (с настройкой DoH, без изменения Defender):
+Для полностью тихой установки без вопросов (без изменения DNS и Defender):
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\nr-break-install.ps1" -Silent
 ```
@@ -49,7 +51,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\nr-break-install.
    Хэши всех файлов публикуются в `SHA256SUMS.txt` (проверка в PowerShell: `Get-FileHash .\NR-BREAK_*.exe -Algorithm SHA256`).
 3. **Запустите NR-BREAK** из меню «Пуск» (или `NR-BREAK.exe` в portable), подтвердите запрос UAC и нажмите **«ПОДКЛЮЧИТЬ»**. Если в системе запущен другой обход или VPN-служба, программа предупредит и предложит остановить их. При закрытии окно сворачивается в трей, а служба остаётся работать в фоне.
 
-> **SmartScreen и антивирус:** установщик `NR-BREAK_*_x64-setup.exe` и приложение не имеют коммерческой цифровой подписи, поэтому Windows SmartScreen может показать предупреждение при первом запуске (*Подробнее → Выполнить в любом случае*). Драйвер `bin\win\WinDivert64.sys` (`basil00/Divert 2.2.2`, подписан оригинальным издателем) антивирусы часто помечают как `RiskTool.WinDivert` — при ложном срабатывании добавьте `C:\Program Files\NR-BREAK` в исключения.
+> **SmartScreen и антивирус:** приложение и установщик пока не имеют Authenticode-подписи. Не отключайте средства защиты и не добавляйте исключения; при предупреждении остановите установку, проверьте происхождение файла и обратитесь к сопровождающему.
 
 ### Telegram (опциональный шлюз)
 

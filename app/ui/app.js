@@ -82,25 +82,30 @@ async function refreshStatus() {
     if (st.spotify_proxy) {
       spSub.textContent = `SOCKS5: ${st.spotify_proxy}`;
     } else {
-      spSub.textContent = 'Публичный SOCKS5 · выключено';
+      spSub.textContent = 'Пользовательский SOCKS5 · выключено';
     }
   } catch (e) {
     console.error(e);
   }
 }
 
-function showConfirm(title, message, okText = 'Продолжить') {
+function showConfirm(title, message, okText = 'Продолжить', requestProxy = false) {
   return new Promise((resolve) => {
     const modal = document.getElementById('confirmModal');
     const titleEl = document.getElementById('confirmTitle');
     const msgEl = document.getElementById('confirmMessage');
     const okBtn = document.getElementById('confirmOkBtn');
     const cancelBtn = document.getElementById('confirmCancelBtn');
+    const proxyInput = document.getElementById('confirmProxyInput');
+    proxyInput.hidden = !requestProxy;
+    proxyInput.value = '';
+    proxyInput.setCustomValidity('');
 
     titleEl.textContent = title;
     msgEl.textContent = message;
     okBtn.textContent = okText;
     modal.classList.remove('hidden');
+    if (requestProxy) proxyInput.focus();
 
     const cleanup = (result) => {
       modal.classList.add('hidden');
@@ -110,7 +115,18 @@ function showConfirm(title, message, okText = 'Продолжить') {
       document.removeEventListener('keydown', onKey);
       resolve(result);
     };
-    const onOk = () => cleanup(true);
+    const onOk = () => {
+      if (!requestProxy) return cleanup(true);
+      const address = proxyInput.value.trim();
+      const match = address.match(/^[a-zA-Z0-9.-]+:([0-9]{1,5})$/);
+      if (!match || Number(match[1]) < 1 || Number(match[1]) > 65535) {
+        proxyInput.setCustomValidity('Введите адрес host:port, порт от 1 до 65535.');
+        proxyInput.reportValidity();
+        return;
+      }
+      proxyInput.setCustomValidity('');
+      cleanup(address);
+    };
     const onCancel = () => cleanup(false);
     const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
     const onKey = (e) => { if (e.key === 'Escape') cleanup(false); };
@@ -204,26 +220,27 @@ async function testGateway() {
 
 async function setupSpotify() {
   if (!invoke) return;
-  const ok = await showConfirm(
-    'Spotify без VPN (эксперимент)',
-    'Скрипт подберёт случайный публичный SOCKS5-прокси и пропишет его в настройки Spotify.\n\nВладелец прокси сможет видеть ваш IP и метаданные Spotify. Перед запуском закройте Spotify.',
-    'Найти прокси'
+  const proxy = await showConfirm(
+    'Настройка прокси Spotify',
+    'Используйте только доверенный SOCKS5-прокси, которым вы управляете или которому доверяете. Владелец прокси может видеть сетевые метаданные. Закройте Spotify перед изменением настроек.',
+    'Применить',
+    true
   );
-  if (!ok) return;
+  if (!proxy) return;
 
   const btn = document.getElementById('spotifyBtn');
   btn.disabled = true;
   btn.textContent = '...';
-  setCheckMessage('Поиск рабочего SOCKS5 для Spotify...');
+  setCheckMessage('Применение настроек SOCKS5...');
   try {
-    const px = await invoke('setup_spotify_proxy', { customProxy: null });
+    const px = await invoke('setup_spotify_proxy', { customProxy: proxy });
     setCheckMessage(`Spotify прокси: ${px} (перезапустите Spotify)`, 'var(--green)');
     await refreshStatus();
   } catch (e) {
     setCheckMessage(`Spotify: ${e}`, 'var(--red)');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Найти';
+    btn.textContent = 'Настроить';
   }
 }
 

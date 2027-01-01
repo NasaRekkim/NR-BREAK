@@ -1,0 +1,31 @@
+name: Dependency audit
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 5 * * 1'
+  pull_request:
+    paths:
+      - 'app/src-tauri/Cargo.*'
+      - 'app/package*.json'
+      - '.github/workflows/dependency-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --file app/src-tauri/Cargo.lock
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '20'
+      - working-directory: app
+        run: npm audit --audit-level=high

@@ -7,6 +7,9 @@ on:
       - 'feat/**'
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-meta:
     runs-on: ubuntu-latest
@@ -91,6 +94,10 @@ jobs:
       - name: Run updater unit tests
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests/test-updater.ps1
+
+      - name: Test trusted proxy configuration and restore
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-spotify-proxy.ps1
 
       - name: Validate winws2 profile (--dry-run)
         shell: powershell

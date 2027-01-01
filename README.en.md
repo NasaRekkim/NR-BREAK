@@ -1,0 +1,38 @@
+# NR-BREAK
+
+[Русская документация](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md)
+
+NR-BREAK is an independently maintained, open-source control and diagnostics application for Windows and Keenetic routers. It integrates the upstream [zapret2](https://github.com/bol-van/zapret2) packet engine rather than claiming to replace or originate it.
+
+## Scope
+
+- A Rust/Tauri desktop control layer for Windows x64, with a service lifecycle manager and local diagnostics.
+- Shell-based lifecycle management on supported Keenetic Entware targets (arm64 and mipsel; IPv4 only).
+- Versioned profiles, release checks, integrity verification and backup/rollback workflows.
+- Optional networking integrations. The Spotify helper requires a trusted user-supplied proxy; public proxy discovery is not supported.
+
+## Installation and trust
+
+Use the [official releases](https://github.com/NasaRekkim/NR-BREAK/releases) and read the Russian installation documentation. Review `SHA256SUMS.txt` and GitHub build provenance before running binaries. A checksum alone does not establish authenticity. Do not disable antivirus protection. DNS changes in the revised bootstrap are opt-in.
+
+The application currently needs elevated privileges on Windows. The desktop privilege separation and stronger updater authentication are planned, not complete. See [SECURITY.md](SECURITY.md).
+
+## Development
+
+For Windows x64, install the Rust stable toolchain, Node.js, the Tauri Windows build prerequisites and PowerShell. From the repository root:
+
+```sh
+cd app
+npm ci
+npm run tauri -- build --bundles nsis
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [the CI workflow](.github/workflows/ci.yml) for checks. A successful build is not proof of compatibility on all networks or devices.
+
+## Attribution and licensing
+
+The NR-BREAK-owned code is MIT-licensed. Bundled libraries and upstream components retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). NR-BREAK is not affiliated with Spotify, Telegram, Discord, YouTube or other third-party services.
+
+## Maintenance
+
+See the [roadmap](ROADMAP.md), [privacy notes](PRIVACY.md), and [changelog](CHANGELOG.md). Report bugs with reproducible details and sanitized diagnostics. Report security issues privately.
