@@ -29,3 +29,17 @@ jobs:
           node-version: '20'
       - working-directory: app
         run: npm audit --audit-level=high
+  candidate-lockfile:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Resolve patched Rust dependencies for review
+        working-directory: app/src-tauri
+        run: |
+          cargo update -p zbus --precise 5.19.3
+          cargo update -p zvariant --precise 5.15.2
+          echo BEGIN_LOCKFILE_DIFF
+          git diff --no-color -- Cargo.lock
+          echo END_LOCKFILE_DIFF
