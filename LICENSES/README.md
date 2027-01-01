@@ -13,3 +13,11 @@ These notices do not certify compliance of every bundled binary or its transitiv
 - [CI evidence](https://github.com/NasaRekkim/NR-BREAK/actions/runs/53199123925/artifacts/18425786440). The release workflow verifies both pinned archives, the DLL and the license texts, and includes the unmodified corresponding source archive as a separate release asset.
 
 The evidence verifies matching content from the linked mirror, not a Cygwin package-manager signature or a complete legal assessment.
+
+## WinDivert and zapret2 corresponding sources
+
+- [zapret2 v1.0.9 full release (includes upstream source)](https://github.com/bol-van/zapret2/releases/tag/v1.0.9), archive SHA-256 `00144e38f19ad1a82e5671310fcf854f0a27a7af3a17e2038b027336eb8caac6`.
+- [WinDivert v2.2.2 original binary package](https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip), SHA-256 `63cb41763bb4b20f600b6de04e991a9c2be73279e317d4d82f237b150c5f3f15`.
+- [WinDivert v2.2.2 source](https://github.com/basil00/WinDivert/archive/refs/tags/v2.2.2.tar.gz), SHA-256 `300c1b14e08652e0f8647bf06e9b212f924af76cb2459bd0f88da481c9b08336`. It is included as a separate verified source asset in the release pipeline.
+
+The zapret2 upstream build sets the ASLR flag (DYNAMIC_BASE) on WinDivert.dll using peflags; see the linked [build recipe](https://github.com/bol-van/zapret2/blob/v1.0.9/.github/workflows/build.yml). The release scripts require matching bytes with zapret2's DLL and compare against the original WinDivert DLL after normalizing only the PE checksum and DYNAMIC_BASE bit. No claim is made about other transitive source obligations.

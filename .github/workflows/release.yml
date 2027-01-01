@@ -105,6 +105,13 @@ jobs:
           cp "$origin/cygwin-3.4.10-1-src.tar.xz" dist/
           rm -rf "$origin"
 
+      - name: Verify zapret2 and WinDivert upstream archives and include corresponding WinDivert source
+        run: |
+          origin=$(mktemp -d)
+          python3 scripts/verify-engine-origin.py --output "$origin"
+          cp "$origin/WinDivert-v2.2.2-source.tar.gz" dist/
+          rm -rf "$origin"
+
       - name: Generate SHA256SUMS
         run: (cd dist && sha256sum * > SHA256SUMS.txt)
 
