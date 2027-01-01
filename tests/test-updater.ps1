@@ -106,6 +106,28 @@ try {
     Assert-Eq $threwInc $true "Rejects incomplete archive during staging"
     Assert-Eq (Get-Content (Join-Path $inst5 "VERSION") -Raw).Trim() "1.3.4" "Target install untouched when staging fails"
 
+    # --- Test 6: a copy-phase failure after modification must restore old files ---
+    $inst6 = Join-Path $TestRoot "inst6"
+    New-MockInstall -Dir $inst6 -Ver "1.3.4"
+    $pkg6 = Join-Path $TestRoot "pkg6"
+    $zip6 = Join-Path $TestRoot "NR-BREAK-v1.4.0-rollback.zip"
+    $sums6 = Join-Path $TestRoot "SHA256SUMS-rollback.txt"
+    New-MockPackage -PkgDir $pkg6 -ZipPath $zip6 -SumsPath $sums6 -Ver "1.4.0"
+    Set-Content -Path (Join-Path $pkg6 "zzz-blocker.txt") -Value "managed file"
+    Compress-Archive -Path (Join-Path $pkg6 "*") -DestinationPath $zip6 -Force
+    $sum6 = (Get-FileHash -Path $zip6 -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -Path $sums6 -Value "$sum6  $(Split-Path -Leaf $zip6)"
+    New-Item -ItemType Directory -Path (Join-Path $inst6 "zzz-blocker.txt") | Out-Null
+    $threwCopy = $false
+    try {
+        & $Updater -SkipService -RootDir $inst6 -LocalZip $zip6 -LocalSums $sums6 -TargetVersion "1.4.0"
+    } catch { $threwCopy = $_.Exception.Message -like "*Target path is a directory*" }
+    Assert-Eq $threwCopy $true "Rejects copy-phase obstruction"
+    Assert-Eq (Get-Content (Join-Path $inst6 "VERSION") -Raw).Trim() "1.3.4" "Restored VERSION after copy-phase failure"
+    Assert-Eq (Get-Content (Join-Path $inst6 "bin\win\winws2.exe") -Raw).Trim() "mock-bin-1.3.4" "Restored binary after copy-phase failure"
+    Assert-Eq (Get-Content (Join-Path $inst6 "config\profile.args") -Raw).Trim() "--original-profile" "Restored config after copy-phase failure"
+    Assert-Eq (Get-Content (Join-Path $inst6 "lists\user-bypass.txt") -Raw).Trim() "my-custom-bypass.example" "User list retained after rollback"
+
     Write-Host ""
     Write-Host "[OK] All updater tests passed." -ForegroundColor Green
 } finally {

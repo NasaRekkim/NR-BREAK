@@ -90,7 +90,7 @@ Write-UpdateLog "[INFO] Local version: $LocalNorm (raw: $LocalRaw)"
 
 $CacheDir = Join-Path $Root "_cache"
 New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
-$Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$Stamp = (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [guid]::NewGuid().ToString("N").Substring(0,8)
 $StageDir = Join-Path $CacheDir "update_stage_$Stamp"
 $RollbackDir = Join-Path $CacheDir "update_rollback_$Stamp"
 
@@ -182,7 +182,7 @@ try {
         }
     }
     $StagedVer = Normalize-SemVer (Get-Content (Join-Path $StageDir "VERSION") -Raw)
-    if (-not $LocalZip -and $StagedVer -ne $RemoteNorm) { throw "Staged VERSION does not match the attested release tag." }
+    if ((-not $LocalZip -or $TargetVersion) -and $StagedVer -ne $RemoteNorm) { throw "Staged VERSION does not match the expected release version." }
     if (-not $Force -and (Compare-SemVer -Left $LocalNorm -Right $StagedVer) -ge 0) {
         Write-UpdateLog "[OK] Staged version ($StagedVer) is not newer than local ($LocalNorm). Skipping."
         Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
@@ -221,24 +221,42 @@ $CreatedFiles = New-Object System.Collections.Generic.List[string]
 
 function Invoke-Rollback {
     Write-UpdateLog "[WARN] Rolling back modified files to previous consistent state..."
+    $Failures = New-Object System.Collections.Generic.List[string]
     foreach ($rel in $CreatedFiles) {
-        $dst = Join-Path $Root $rel
-        Remove-Item -Force $dst -ErrorAction SilentlyContinue
+        try {
+            $dst = Join-Path $Root $rel
+            if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force -ErrorAction Stop }
+        } catch { $Failures.Add("$rel : $($_.Exception.Message)") }
     }
     foreach ($rel in $BackedUpFiles) {
-        $bak = Join-Path $RollbackDir $rel
-        $dst = Join-Path $Root $rel
-        if (Test-Path $bak) {
+        try {
+            $bak = Join-Path $RollbackDir $rel
+            $dst = Join-Path $Root $rel
+            if (-not (Test-Path -LiteralPath $bak -PathType Leaf)) { throw "Missing backup: $bak" }
             $d = Split-Path -Parent $dst
             if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
-            Copy-Item -Path $bak -Destination $dst -Force -ErrorAction SilentlyContinue
-        }
+            Copy-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction Stop
+            if ((Get-FileHash -LiteralPath $bak -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash) { throw "Restored hash mismatch" }
+        } catch { $Failures.Add("$rel : $($_.Exception.Message)") }
+    }
+    if ($Failures.Count) {
+        throw "Rollback incomplete; backups retained at '$RollbackDir'. $($Failures -join '; ')"
     }
     Write-UpdateLog "[OK] Rollback complete."
 }
 
+function Restore-RunningService {
+    if ($SkipService -or -not $WasRunning) { return }
+    $script = Join-Path $Root "scripts\install-service.ps1"
+    if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw "Service installation script is missing" }
+    & $script
+    if ($LASTEXITCODE -ne 0) { throw "Service installation script failed with exit code $LASTEXITCODE" }
+    if ((Get-Service -Name $ServiceName -ErrorAction Stop).Status -ne "Running") { throw "Service did not reach Running" }
+}
+
+$KeepBackup = $false
 try {
-    $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File
+    $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File | Sort-Object FullName
     foreach ($file in $StagedFiles) {
         $rel = $file.FullName.Substring($StageDir.Length).TrimStart('\', '/')
         # Never overwrite preserved user files if they already exist locally
@@ -251,6 +269,7 @@ try {
             continue
         }
 
+        if (Test-Path -LiteralPath $dst -PathType Container) { throw "Target path is a directory, expected a file: $rel" }
         if (Test-Path $dst) {
             try {
                 if ((Get-FileHash $file.FullName -Algorithm SHA256).Hash -eq (Get-FileHash $dst -Algorithm SHA256).Hash) {
@@ -260,7 +279,7 @@ try {
             $bakPath = Join-Path $RollbackDir $rel
             $bakDir = Split-Path -Parent $bakPath
             if (-not (Test-Path $bakDir)) { New-Item -ItemType Directory -Force -Path $bakDir | Out-Null }
-            Copy-Item -Path $dst -Destination $bakPath -Force
+            Copy-Item -LiteralPath $dst -Destination $bakPath -Force -ErrorAction Stop
             $BackedUpFiles.Add($rel)
         } else {
             $CreatedFiles.Add($rel)
@@ -268,15 +287,8 @@ try {
 
         $dstDir = Split-Path -Parent $dst
         if (-not (Test-Path $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
-        try {
-            Copy-Item -Path $file.FullName -Destination $dst -Force -ErrorAction Stop
-        } catch {
-            if ($rel -match 'WinDivert') {
-                Write-UpdateLog "[WARN] $rel is locked by kernel driver; reboot to apply driver update."
-            } else {
-                throw
-            }
-        }
+        Copy-Item -LiteralPath $file.FullName -Destination $dst -Force -ErrorAction Stop
+        if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash) { throw "Updated file hash mismatch: $rel" }
     }
 
     # Validate new configuration with --dry-run before finalizing
@@ -289,21 +301,25 @@ try {
         }
     }
 
+    Restore-RunningService
     Write-UpdateLog "[OK] Successfully updated NR-BREAK from $LocalNorm to $StagedVer"
 } catch {
-    Write-UpdateLog "[ERROR] Update failed: $($_.Exception.Message)"
-    Invoke-Rollback
-    throw
+    $OriginalError = $_
+    Write-UpdateLog "[ERROR] Update failed: $($OriginalError.Exception.Message)"
+    try {
+        if (-not $SkipService -and $WasRunning) {
+            $current = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+            if ($current -and $current.Status -ne "Stopped") { Stop-Service -Name $ServiceName -Force -ErrorAction Stop }
+        }
+        Invoke-Rollback
+        Restore-RunningService
+    } catch {
+        $KeepBackup = $true
+        Write-UpdateLog "[ERROR] Recovery failed; backup retained at '$RollbackDir': $($_.Exception.Message)"
+        throw "Update failed: $($OriginalError.Exception.Message); recovery failed: $($_.Exception.Message); backup retained at '$RollbackDir'."
+    }
+    throw $OriginalError
 } finally {
     Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $RollbackDir -ErrorAction SilentlyContinue
-    if ((-not $SkipService) -and $WasRunning) {
-        Write-UpdateLog "[INFO] Restoring service $ServiceName..."
-        $InstallScript = Join-Path $Root "scripts\install-service.ps1"
-        if (Test-Path $InstallScript) {
-            try { & $InstallScript } catch { Start-Service -Name $ServiceName -ErrorAction SilentlyContinue }
-        } else {
-            Start-Service -Name $ServiceName -ErrorAction SilentlyContinue
-        }
-    }
+    if (-not $KeepBackup) { Remove-Item -Recurse -Force $RollbackDir -ErrorAction SilentlyContinue }
 }
