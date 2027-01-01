@@ -64,6 +64,45 @@ jobs:
           grep -q '{{ROOT}}/lists/user-exclude.txt' config/profile.args
           grep -q '{{SNOWFLAKE_EXE}}' config/torrc.template
 
+
+  cygwin-origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compare bundled DLL with upstream mirror package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p origin-evidence
+          base=https://ftp.cvut.cz/mirrors/cygwin.com/x86_64/release/cygwin
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 30000000 "$base/cygwin-3.4.10-1.tar.xz" -o origin-evidence/cygwin-3.4.10-1.tar.xz
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, tarfile
+          root = Path("origin-evidence")
+          local = hashlib.sha256(Path("bin/win/cygwin1.dll").read_bytes()).hexdigest()
+          with tarfile.open(root / "cygwin-3.4.10-1.tar.xz", "r:xz") as archive:
+              members = [m for m in archive if m.isfile() and m.name.lstrip("./") == "usr/bin/cygwin1.dll"]
+              if len(members) != 1:
+                  raise SystemExit("Expected exactly one DLL in the upstream package")
+              upstream = hashlib.sha256(archive.extractfile(members[0]).read()).hexdigest()
+          report = f"Bundled DLL SHA-256: {local}\nMirror DLL SHA-256: {upstream}\nMatch: {local == upstream}\n"
+          (root / "dll-comparison.txt").write_text(report)
+          print(report)
+          if local != upstream:
+              raise SystemExit("DLL does not match the candidate version; do not claim corresponding source")
+          PY
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 30000000 "$base/cygwin-3.4.10-1-src.tar.xz" -o origin-evidence/cygwin-3.4.10-1-src.tar.xz
+          (cd origin-evidence && sha256sum *.tar.xz > archive-sha256.txt)
+      - name: Preserve provenance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cygwin-origin-evidence
+          path: origin-evidence/
+          if-no-files-found: warn
+
   windows-verify:
     runs-on: windows-latest
     steps:
@@ -117,7 +156,50 @@ jobs:
           npm ci --no-audit --no-fund
           npm run tauri -- build --bundles nsis
 
+
+      - name: Exercise NSIS install, reinstall, and uninstall in hosted Windows VM
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'Installer lifecycle tests must run only on a disposable GitHub-hosted runner.'
+          }
+          $installDir = Join-Path $env:SystemDrive "NR-BREAK-CI-$env:GITHUB_RUN_ID"
+          $installer = @(Get-ChildItem 'app/src-tauri/target/release/bundle/nsis/*.exe')
+          if ($installer.Count -ne 1) { throw "Expected one NSIS installer, found $($installer.Count)" }
+          if (Test-Path $installDir) { throw "Refusing to overwrite an existing directory: $installDir" }
+          function Invoke-CheckedProcess {
+            param([string]$File, [string[]]$Arguments)
+            $proc = Start-Process -FilePath $File -ArgumentList $Arguments -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "$File returned exit code $($proc.ExitCode)" }
+          }
+          $uninstaller = Join-Path $installDir 'uninstall.exe'
+          try {
+            Invoke-CheckedProcess $installer[0].FullName @('/S', "/D=$installDir")
+            foreach ($file in @('nr-break.exe','VERSION','LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/README.md','bin/win/winws2.exe','bin/win/cygwin1.dll','config/profile.args','scripts/install-service.ps1','uninstall.exe')) {
+              if (-not (Test-Path (Join-Path $installDir $file) -PathType Leaf)) { throw "Missing installed file: $file" }
+            }
+            $version = (Get-Content 'VERSION' -Raw).Trim()
+            if ((Get-Content (Join-Path $installDir 'VERSION') -Raw).Trim() -ne $version) { throw 'Installed version mismatch' }
+            $testList = Join-Path $installDir 'lists/user-bypass.txt'
+            $sentinel = 'ci-installation-preservation.invalid'
+            Set-Content -Path $testList -Value $sentinel -Encoding ASCII
+            Invoke-CheckedProcess $installer[0].FullName @('/S', "/D=$installDir")
+            if ((Get-Content $testList -Raw).Trim() -ne $sentinel) { throw 'Reinstallation did not preserve the user list' }
+            Invoke-CheckedProcess (Join-Path $PSHOME 'powershell.exe') @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $installDir 'scripts/install-service.ps1'),'-ConfOnly')
+            Invoke-CheckedProcess $uninstaller @('/S')
+            Start-Sleep -Seconds 3
+            if (Test-Path (Join-Path $installDir 'nr-break.exe')) { throw 'Application executable remains after uninstall' }
+            if (Get-Service -Name 'win-dpi-bypass' -ErrorAction SilentlyContinue) { throw 'Unexpected service remains after uninstall' }
+            Write-Host 'PASS: fresh install, installed file checks, reinstall preservation, installed configuration dry-run, uninstall'
+          } finally {
+            if (Test-Path $uninstaller) {
+              Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Upload review installer
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: review-windows-installer
