@@ -13,9 +13,9 @@ NR-BREAK is an independently maintained, open-source control and diagnostics app
 
 ## Installation and trust
 
-Use the [official releases](https://github.com/NasaRekkim/NR-BREAK/releases) and read the Russian installation documentation. Review `SHA256SUMS.txt` and GitHub build provenance before running binaries. A checksum alone does not establish authenticity. Do not disable antivirus protection. DNS changes in the revised bootstrap are opt-in.
+Use the [official releases](https://github.com/NasaRekkim/NR-BREAK/releases) and read the Russian installation documentation. The automatic Windows installer/updater requires the official GitHub CLI (`gh`) authenticated to GitHub; it stops if release provenance cannot be verified. Review `SHA256SUMS.txt` and GitHub build provenance before running binaries. A checksum alone does not establish authenticity. Do not disable antivirus protection. DNS changes in the revised bootstrap are opt-in.
 
-The application currently needs elevated privileges on Windows. The desktop privilege separation and stronger updater authentication are planned, not complete. See [SECURITY.md](SECURITY.md).
+The application currently needs elevated privileges on Windows. Desktop privilege separation and automatic Keenetic provenance verification are planned, not complete. See [SECURITY.md](SECURITY.md).
 
 ## Development
 

@@ -13,4 +13,6 @@ NR-BREAK is licensed under the MIT License ([LICENSE](LICENSE)). It bundles or d
 | **Tor Expert Bundle** (downloaded on demand) | `16.0.4` | 3-clause BSD | https://www.torproject.org/ | `a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9` |
 | **lyrebird** (Snowflake PT, inside Tor bundle) | `16.0.4` | BSD | https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird | — |
 
+See [LICENSES](LICENSES/README.md) for upstream license texts. The source of the exact bundled Cygwin DLL and all transitive binary redistribution obligations are still subject to release review. A complete license assessment is not implied by this inventory.
+
 This project is not affiliated with Discord, Spotify, Telegram, YouTube, Valve, Crytek, or any other third-party service.

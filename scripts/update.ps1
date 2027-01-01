@@ -53,6 +53,21 @@ function Compare-SemVer {
     return 0
 }
 
+function Assert-ReleaseProvenance {
+    param([string]$Artifact, [string]$Tag)
+    if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+        throw "Unexpected release tag; refusing to execute an unverified artifact."
+    }
+    $Cli = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $Cli) {
+        throw "Install the official GitHub CLI (gh) and authenticate before installing or updating NR-BREAK. Artifact provenance is required."
+    }
+    & $Cli.Source attestation verify $Artifact --repo "NasaRekkim/NR-BREAK" --signer-workflow "NasaRekkim/NR-BREAK/.github/workflows/release.yml" --source-ref "refs/tags/$Tag" --deny-self-hosted-runners
+    if ($LASTEXITCODE -ne 0) {
+        throw "Release provenance verification failed; no artifact will be executed."
+    }
+}
+
 function Get-ExpectedHashFromSums {
     param([string]$SumsPath, [string]$FileName)
     if (-not (Test-Path $SumsPath)) { return $null }
@@ -108,6 +123,7 @@ if ($LocalZip) {
 
     $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 15
     $LatestTag = $Release.tag_name
+    if ($LatestTag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release tag." }
     $RemoteNorm = Normalize-SemVer $LatestTag
     Write-UpdateLog "[INFO] Latest GitHub release: $LatestTag (normalized: $RemoteNorm)"
 
@@ -121,11 +137,9 @@ if ($LocalZip) {
         exit 0
     }
 
-    $Asset = $Release.assets | Where-Object { $_.name -like "*portable*.zip" } | Select-Object -First 1
-    if (-not $Asset) {
-        $Asset = $Release.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
-    }
-    if (-not $Asset) { throw "No portable .zip asset found in release $LatestTag." }
+    $ExpectedZipName = "NR-BREAK-$LatestTag-portable.zip"
+    $Asset = $Release.assets | Where-Object { $_.name -eq $ExpectedZipName } | Select-Object -First 1
+    if (-not $Asset) { throw "Expected portable archive not found in release $LatestTag." }
 
     $SumsAsset = $Release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
     if (-not $SumsAsset) { throw "Release $LatestTag is missing SHA256SUMS.txt; aborting unverified update." }
@@ -134,13 +148,11 @@ if ($LocalZip) {
     $ZipPath = Join-Path $CacheDir $ZipName
     $SumsPath = Join-Path $CacheDir "SHA256SUMS-$RemoteNorm.txt"
 
-    $DlHeaders = @{ "User-Agent" = "nr-break-updater/$LocalNorm"; "Accept" = "application/octet-stream" }
-    if ($Token) { $DlHeaders["Authorization"] = "Bearer $Token" }
-
+    $ReleaseBase = "https://github.com/NasaRekkim/NR-BREAK/releases/download/$LatestTag"
     Write-UpdateLog "[INFO] Downloading SHA256SUMS.txt..."
-    Invoke-WebRequest -Uri $SumsAsset.url -Headers $DlHeaders -OutFile $SumsPath -TimeoutSec 30
+    Invoke-WebRequest -Uri "$ReleaseBase/SHA256SUMS.txt" -OutFile $SumsPath -TimeoutSec 30
     Write-UpdateLog "[INFO] Downloading $ZipName..."
-    Invoke-WebRequest -Uri $Asset.url -Headers $DlHeaders -OutFile $ZipPath -TimeoutSec 120
+    Invoke-WebRequest -Uri "$ReleaseBase/$ExpectedZipName" -OutFile $ZipPath -TimeoutSec 120
 }
 
 # Verify SHA-256 of downloaded archive BEFORE touching the running service
@@ -153,6 +165,11 @@ if ($ActualHash -ne $ExpectedHash) {
     throw "SHA-256 mismatch for '$ZipName'! Expected: $ExpectedHash, Actual: $ActualHash. Aborting before stopping service."
 }
 Write-UpdateLog "[OK] Verified SHA-256 for $ZipName ($ActualHash)"
+if (-not $LocalZip) {
+    Assert-ReleaseProvenance -Artifact $ZipPath -Tag $LatestTag
+} else {
+    Write-UpdateLog "[WARN] Explicit local archive: verify its provenance independently before supplying -LocalZip."
+}
 
 # Extract and validate staging area BEFORE stopping service
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
@@ -165,6 +182,7 @@ try {
         }
     }
     $StagedVer = Normalize-SemVer (Get-Content (Join-Path $StageDir "VERSION") -Raw)
+    if (-not $LocalZip -and $StagedVer -ne $RemoteNorm) { throw "Staged VERSION does not match the attested release tag." }
     if (-not $Force -and (Compare-SemVer -Left $LocalNorm -Right $StagedVer) -ge 0) {
         Write-UpdateLog "[OK] Staged version ($StagedVer) is not newer than local ($LocalNorm). Skipping."
         Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue

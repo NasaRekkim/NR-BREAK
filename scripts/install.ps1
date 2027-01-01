@@ -44,6 +44,21 @@ if (-not (Test-IsAdmin)) {
     }
 }
 
+function Assert-ReleaseProvenance {
+    param([string]$Artifact, [string]$Tag)
+    if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+        throw "Unexpected release tag; refusing to execute an unverified artifact."
+    }
+    $Cli = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $Cli) {
+        throw "Install the official GitHub CLI (gh) and authenticate before installing or updating NR-BREAK. Artifact provenance is required."
+    }
+    & $Cli.Source attestation verify $Artifact --repo "NasaRekkim/NR-BREAK" --signer-workflow "NasaRekkim/NR-BREAK/.github/workflows/release.yml" --source-ref "refs/tags/$Tag" --deny-self-hosted-runners
+    if ($LASTEXITCODE -ne 0) {
+        throw "Release provenance verification failed; no artifact will be executed."
+    }
+}
+
 function Get-ExpectedSha256 {
     param([string]$SumsPath, [string]$FileName)
     foreach ($line in (Get-Content -Path $SumsPath -Encoding UTF8)) {
@@ -121,8 +136,10 @@ try {
     $Headers = @{ "User-Agent" = "nr-break-bootstrap-installer" }
     $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 20
     $Tag = $Release.tag_name
+    if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release tag." }
 
-    $SetupAsset = $Release.assets | Where-Object { $_.name -like "NR-BREAK_*_x64-setup.exe" } | Select-Object -First 1
+    $ExpectedSetupName = "NR-BREAK_$($Tag.Substring(1))_x64-setup.exe"
+    $SetupAsset = $Release.assets | Where-Object { $_.name -eq $ExpectedSetupName } | Select-Object -First 1
     $SumsAsset = $Release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
 
     if (-not $SetupAsset) { throw "В релизе $Tag не найден установщик NR-BREAK_*_x64-setup.exe." }
@@ -134,8 +151,9 @@ try {
     $SetupPath = Join-Path $WorkDir $SetupAsset.name
     $SumsPath = Join-Path $WorkDir "SHA256SUMS.txt"
 
-    Invoke-WebRequest -Uri $SumsAsset.browser_download_url -Headers $Headers -OutFile $SumsPath -TimeoutSec 30 -UseBasicParsing
-    Invoke-WebRequest -Uri $SetupAsset.browser_download_url -Headers $Headers -OutFile $SetupPath -TimeoutSec 120 -UseBasicParsing
+    $ReleaseBase = "https://github.com/NasaRekkim/NR-BREAK/releases/download/$Tag"
+    Invoke-WebRequest -Uri "$ReleaseBase/SHA256SUMS.txt" -Headers $Headers -OutFile $SumsPath -TimeoutSec 30 -UseBasicParsing
+    Invoke-WebRequest -Uri "$ReleaseBase/$ExpectedSetupName" -Headers $Headers -OutFile $SetupPath -TimeoutSec 120 -UseBasicParsing
 
     $Expected = Get-ExpectedSha256 -SumsPath $SumsPath -FileName $SetupAsset.name
     if (-not $Expected) {
@@ -146,6 +164,7 @@ try {
         throw "Несовпадение SHA-256 для $($SetupAsset.name)! Ожидалось: $Expected, получено: $Actual."
     }
     Write-Host "[OK] Релиз $Tag проверен по SHA-256 ($Actual)." -ForegroundColor Green
+    Assert-ReleaseProvenance -Artifact $SetupPath -Tag $Tag
 
     $InstallDir = "C:\Program Files\NR-BREAK"
     if ($AddDefenderExclusion) {

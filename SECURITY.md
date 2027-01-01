@@ -14,7 +14,7 @@ If you discover a security issue in NR-BREAK (for example, service privilege esc
 
 ## Trust boundaries and known limitations
 
-- SHA-256 checks detect accidental corruption but do not independently authenticate a compromised release. Verify GitHub build provenance before installing; automated end-user verification remains a roadmap item.
+- SHA-256 checks detect accidental corruption but do not independently authenticate a compromised release. Remote Windows install/update verifies the artifact against the GitHub release workflow and source tag via the official authenticated GitHub CLI. A failure stops the operation before execution. Explicit local archives and Keenetic updates still require manual provenance verification before use.
 - The desktop UI currently runs elevated; separating the UI from a narrowly scoped privileged service is a planned architecture change.
 - The installer does not create antivirus exclusions. DNS changes are opt-in and applied only after installation. Review existing settings before using this option.
 - The Spotify helper requires a user-provided trusted proxy; public proxy discovery is not supported.

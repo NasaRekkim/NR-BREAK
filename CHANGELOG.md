@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## v2.1.0 (unreleased)
 
 - Require a trusted user-supplied Spotify proxy; remove public proxy discovery.
 - Stop creating antivirus exclusions and make bootstrap DNS changes opt-in.
 - Add isolated proxy tests, dependency audit workflow and English maintenance documentation.
 - Document outstanding trust, privacy and privilege-separation work.
+- Require GitHub provenance for remote Windows updates and installation.
+- Bundle upstream license notices and generate a versioned SPDX dependency inventory.
+- Add Windows installer build and upload to PR CI; scope release job permissions.
+- Update zbus and zvariant to address four RustSec advisories.
 
 All notable changes to **NR-BREAK** are documented in this file.
 

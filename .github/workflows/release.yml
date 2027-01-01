@@ -6,9 +6,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
   build-app:
@@ -29,7 +27,7 @@ jobs:
         shell: powershell
         run: |
           $ver = (Get-Content VERSION -Raw).Trim()
-          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $tag = $env:GITHUB_REF_NAME.TrimStart('v')
           if ($ver -ne $tag) { throw "Tag $tag != VERSION $ver" }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-service.ps1 -ConfOnly
 
@@ -56,6 +54,10 @@ jobs:
 
   build-release:
     needs: build-app
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -79,6 +81,11 @@ jobs:
           sudo apt-get update && sudo apt-get install -y dos2unix
           find . -type f \( -name "*.bat" -o -name "*.cmd" -o -name "*.ps1" \) -exec unix2dos {} +
 
+      - name: Generate dependency inventory
+        run: |
+          python3 scripts/generate-sbom.py --output SBOM.spdx.json
+          cp SBOM.spdx.json dist/SBOM.spdx.json
+
       - name: Package portable and Keenetic archives
         run: |
           zip -r "dist/NR-BREAK-${{ github.ref_name }}-portable.zip" . \
@@ -89,7 +96,7 @@ jobs:
           tar -czf "dist/NR-BREAK-${{ github.ref_name }}-keenetic.tar.gz" \
             keenetic bin/linux-arm64 bin/linux-mipsel config files/fake lists \
             lua/zapret-lib.lua lua/zapret-antidpi.lua lua/zapret-auto.lua lua/custom-dpi.lua \
-            LICENSE THIRD_PARTY_NOTICES.md VERSION
+            LICENSE LICENSES THIRD_PARTY_NOTICES.md VERSION SBOM.spdx.json
 
       - name: Generate SHA256SUMS
         run: (cd dist && sha256sum * > SHA256SUMS.txt)

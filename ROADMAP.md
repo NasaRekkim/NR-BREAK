@@ -6,9 +6,11 @@ The items below are planned acceptance criteria, not claims about shipped releas
 - [ ] Review the installer, proxy helper and regression tests in a pull request.
 - [ ] Validate Windows clean install, upgrade, failure recovery and uninstall on clean VMs.
 - [ ] Validate Keenetic on supported hardware.
-- [ ] Verify release attestations on the client before executing updates; document a trustworthy offline verification path.
+- [x] Add mandatory provenance verification for remote Windows bootstrap and updates (integration verification pending).
+- [ ] Provide automated provenance verification on Keenetic and validate the offline verification path.
 - [ ] Separate the UI from privileged service operations with narrowly authorized IPC.
-- [ ] Verify exact upstream sources and redistribution obligations for every bundled component; ship license texts and a versioned SBOM with every release.
+- [x] Add upstream license notices and a generated lockfile/bundled-binary SBOM to packaging.
+- [ ] Verify exact Cygwin source package and all redistribution obligations before stable publication.
 - [ ] Run dependency audits and triage advisories.
 - [ ] Publish reproducible, anonymized benchmark results and real user feedback.
 

@@ -46,6 +46,9 @@ jobs:
             echo "OK $bin ($actual)"
           done
 
+      - name: Generate dependency SBOM and verify exact binary notices
+        run: python3 scripts/generate-sbom.py --output /tmp/SBOM.spdx.json
+
       - name: Shell and JS syntax checks
         run: |
           for f in keenetic/*.sh; do
@@ -103,3 +106,20 @@ jobs:
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-service.ps1 -ConfOnly
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '20'
+
+      - name: Build Windows installer for review (no publication)
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run tauri -- build --bundles nsis
+
+      - name: Upload review installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: review-windows-installer
+          if-no-files-found: error
+          path: app/src-tauri/target/release/bundle/nsis/*.exe
