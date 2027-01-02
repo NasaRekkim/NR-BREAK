@@ -13,6 +13,20 @@ spec.loader.exec_module(notices)
 
 
 class NoticeTests(unittest.TestCase):
+    def test_selectors_canonical_mpl_text(self):
+        buf = io.BytesIO()
+        package = dict(name="selectors", version="0.41.0", license="MPL-2.0")
+        with zipfile.ZipFile(buf, "w") as z:
+            row = notices.add_canonical_mpl_notice(package, [], "selectors-0.41.0", z)
+            self.assertIsNotNone(row)
+            self.assertEqual(row["sha256"], notices.MPL_TEXT_SHA256)
+            self.assertIsNone(notices.add_canonical_mpl_notice(package, ["LICENSE"], "selectors-0.41.0", z))
+            self.assertIsNone(notices.add_canonical_mpl_notice(dict(package, version="0.42.0"), [], "other", z))
+        with zipfile.ZipFile(buf) as z:
+            data = z.read(row["path"])
+            self.assertEqual(hashlib.sha256(data).hexdigest(), notices.MPL_TEXT_SHA256)
+            self.assertIn(b"Mozilla Public License Version 2.0", data)
+
     def test_exact_notice_and_sources_and_checksum_rejection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

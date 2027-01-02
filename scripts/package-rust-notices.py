@@ -13,6 +13,8 @@ import zipfile
 
 
 NOTICE_NAME = re.compile(r"^(?:licen[cs]e|copying|copyright|notice|unlicense|authors|third[-_ ]?party)(?:$|[._ -])", re.I)
+MPL_TEXT_SHA256 = "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+MPL_TEXT_ORIGIN = "cssparser-0.38.0.crate:LICENSE (Cargo.lock-verified source)"
 RECIPROCAL = re.compile(r"(?<![A-Za-z])(?:A?GPL|LGPL|MPL|EPL|CDDL|OSL|SSPL|BUSL|LicenseRef|CC-BY-SA)", re.I)
 
 
@@ -65,6 +67,22 @@ def supplement_notice(package, vcs, prefix, notices):
         if found:
             break
     return found
+
+
+def add_canonical_mpl_notice(package, entries, prefix, notices):
+    # selectors publishes MPL source headers but no conventional full license file.
+    # This is the identical full MPL text verified from cssparser, not a purported
+    # selectors upstream file or a substitute for its original source headers.
+    if entries or package.get("license") != "MPL-2.0":
+        return None
+    if (package["name"], package["version"]) != ("selectors", "0.41.0"):
+        return None
+    data = (pathlib.Path(__file__).resolve().parents[1] / "LICENSES" / "MPL-2.0.txt").read_bytes()
+    if hashlib.sha256(data).hexdigest() != MPL_TEXT_SHA256:
+        raise ValueError("Canonical MPL-2.0 text checksum mismatch")
+    path = f"canonical/{prefix}/MPL-2.0.txt"
+    add_bytes(notices, path, data)
+    return dict(path=path, origin=MPL_TEXT_ORIGIN, sha256=MPL_TEXT_SHA256)
 
 
 def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
@@ -120,6 +138,7 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
                         if path.name == '.cargo_vcs_info.json':
                             vcs = json.loads(data)
             supplemental = []
+            canonical = add_canonical_mpl_notice(p, entries, prefix, notices)
             if not entries:
                 missing.append(prefix)
                 for relative, data in fallback:
@@ -132,7 +151,7 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
                 source_names.append(prefix)
             rows.append(dict(name=name, version=version, source=p["source"], checksum=checksum, license=expression,
                              windows_resolved=p["id"] in windows_ids, license_file=license_file,
-                             notices=sorted(entries), fallback_metadata_only=not bool(entries), supplemental_notices=supplemental))
+                             notices=sorted(entries), fallback_metadata_only=not bool(entries), supplemental_notices=supplemental, canonical_license_text=canonical))
         index = json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
         add_bytes(notices, "INDEX.json", index.encode())
         add_bytes(sources, "INDEX.json", index.encode())
@@ -141,16 +160,16 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
                   "even when not in the Windows resolve graph, plus Windows graph entries missing conventional notice files. Alternative license expressions are not a copyleft finding.\n").encode())
     summary = [
         "# Rust dependency notices", "",
-        "The ZIP contains unmodified upstream notice files from Cargo registry archives verified against Cargo.lock.",
+        "The ZIP contains unmodified upstream notice files from Cargo registry archives verified against Cargo.lock, separately labeled supplemental notices, and a pinned canonical MPL license text where explicitly reviewed.",
         "The index records declared licenses, source checksums, and Windows-filtered resolution membership.",
         "It is intentionally broader than the linked Windows executable: tooling, optional and other platform entries can be present.",
         "Sources for packages flagged for manual review are published as RUST-RECIPROCAL-SOURCES.zip alongside the same versioned release.",
         "See https://github.com/NasaRekkim/NR-BREAK/releases for release assets. This is evidence, not legal certification.", "",
         f"Packages checked: {len(rows)}; Windows-resolved: {sum(p['windows_resolved'] for p in rows)}.",
         f"Source archives retained: {len(source_names)}.",
-        f"Windows entries missing conventional notices: {sum(p['windows_resolved'] and p['fallback_metadata_only'] for p in rows)}; supplemental upstream notice references: {sum(bool(p['supplemental_notices']) for p in rows)}.", "",
+        f"Windows entries missing conventional notices: {sum(p['windows_resolved'] and p['fallback_metadata_only'] for p in rows)}; supplemental upstream notice references: {sum(bool(p['supplemental_notices']) for p in rows)}; canonical license texts: {sum(bool(p['canonical_license_text']) for p in rows)}.", "",
         "## Packages without conventionally named notice files", "",
-        "The index marks these entries and includes root README/Cargo.toml/VCS metadata where available. For missing Windows entries, original registry source is also included. Supplemental upstream notice files pinned to the crate VCS commit are marked separately; confirm applicability.",
+        "The index marks these entries and includes root README/Cargo.toml/VCS metadata where available. For missing Windows entries, original registry source is also included. Supplemental upstream notice files pinned to the crate VCS commit and separately sourced canonical full license texts are marked separately; confirm applicability.",
         *(f"- {name}" for name in missing),
         "", "## Source archives retained", "", *(f"- {name}" for name in source_names), ""
     ]

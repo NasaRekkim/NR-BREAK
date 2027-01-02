@@ -2,6 +2,8 @@
 
 ## v2.1.0 (unreleased)
 
+- Include the pinned full MPL-2.0 license text for selectors 0.41.0 with its retained original archive; distinguish canonical text from upstream notices and record exact artifact validation evidence.
+
 - Integrate maintainer local profile and game-domain changes for Hunt CryCloud TCP 61088; live gameplay retest pending.
 - Ignore the idle Amnezia daemon in conflict detection; distinguish active tunnel services/adapters and require explicit consent before stopping running services. DoH configuration remains opt-in and updates existing entries with error reporting.
 - Add Crytek HTTP reachability to the benchmark and normalize updater paths before user-file preservation checks; exercise local updater fixtures on Windows and Linux.
