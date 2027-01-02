@@ -100,3 +100,21 @@ jobs:
           name: tor-origin-evidence
           path: evidence/
           if-no-files-found: error
+
+  webview2-sdk-origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Test SDK comparison logic
+        run: python3 -m unittest discover -s tests -p test_webview2_sdk.py
+      - name: Compare exact locked native SDK files against Microsoft NuGet
+        run: |
+          cargo metadata --manifest-path app/src-tauri/Cargo.toml --locked --format-version 1 > "$RUNNER_TEMP/cargo-all.json"
+          python3 scripts/verify-webview2-sdk.py --metadata "$RUNNER_TEMP/cargo-all.json" --lock app/src-tauri/Cargo.lock --output evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: webview2-sdk-origin-evidence
+          path: evidence/
+          if-no-files-found: error
