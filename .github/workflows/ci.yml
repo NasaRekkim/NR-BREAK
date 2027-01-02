@@ -194,7 +194,7 @@ jobs:
           $uninstaller = Join-Path $installDir 'uninstall.exe'
           try {
             Invoke-CheckedProcess $installer[0].FullName @('/S', "/D=$installDir")
-            foreach ($file in @('nr-break.exe','VERSION','LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/README.md','LICENSES/generated-rust/RUST-DEPENDENCY-NOTICES.zip','LICENSES/generated-rust/README.md','bin/win/winws2.exe','bin/win/cygwin1.dll','config/profile.args','scripts/install-service.ps1','uninstall.exe')) {
+            foreach ($file in @('nr-break.exe','VERSION','LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/README.md','LICENSES/MPL-2.0.txt','LICENSES/Microsoft-WebView2-SDK-LICENSE.txt','LICENSES/WebView2-SDK-origin.json','LICENSES/generated-rust/RUST-DEPENDENCY-NOTICES.zip','LICENSES/generated-rust/README.md','bin/win/winws2.exe','bin/win/cygwin1.dll','config/profile.args','scripts/install-service.ps1','uninstall.exe')) {
               if (-not (Test-Path (Join-Path $installDir $file) -PathType Leaf)) { throw "Missing installed file: $file" }
             }
             $version = (Get-Content 'VERSION' -Raw).Trim()

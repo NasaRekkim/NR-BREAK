@@ -85,6 +85,32 @@ def add_canonical_mpl_notice(package, entries, prefix, notices):
     return dict(path=path, origin=MPL_TEXT_ORIGIN, sha256=MPL_TEXT_SHA256)
 
 
+WEBVIEW2_CRATE_SHA256 = "b3a07132775117d6065853d9d1178157b8c90e228de47129d6bce2c7edebedfb"
+WEBVIEW2_NOTICE_SHA256 = "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55"
+
+
+def add_webview2_sdk_notice(package, crate_checksum, notices, sources):
+    if package["name"] != "webview2-com-sys":
+        return None
+    if package["version"] != "0.39.1" or crate_checksum != WEBVIEW2_CRATE_SHA256:
+        raise ValueError("Unreviewed WebView2 native SDK crate; repeat origin and license review")
+    folder = pathlib.Path(__file__).resolve().parents[1] / "LICENSES"
+    notice = (folder / "Microsoft-WebView2-SDK-LICENSE.txt").read_bytes()
+    if hashlib.sha256(notice).hexdigest() != WEBVIEW2_NOTICE_SHA256:
+        raise ValueError("Microsoft WebView2 SDK notice checksum mismatch")
+    evidence = (folder / "WebView2-SDK-origin.json").read_bytes()
+    record = json.loads(evidence)
+    if (record["crate_sha256"] != crate_checksum or record["license_sha256"] != WEBVIEW2_NOTICE_SHA256
+            or record["sdk_version"] != "1.0.3800.47" or len(record["matched_files"]) != 9):
+        raise ValueError("Unexpected WebView2 SDK evidence")
+    path = "native/webview2-com-sys-0.39.1/Microsoft-WebView2-SDK-LICENSE.txt"
+    for archive in (notices, sources):
+        add_bytes(archive, path, notice)
+        add_bytes(archive, "native/webview2-com-sys-0.39.1/WebView2-SDK-origin.json", evidence)
+    return dict(path=path, sdk_version=record["sdk_version"], sha256=WEBVIEW2_NOTICE_SHA256,
+                sdk_url=record["sdk_url"], sdk_sha256=record["sdk_sha256"])
+
+
 def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
     with open(lock_path, "rb") as f:
         lock = tomllib.load(f)
@@ -110,6 +136,7 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
             raw = archive.read_bytes()
             if not checksum or hashlib.sha256(raw).hexdigest() != checksum:
                 raise ValueError(f"Cargo.lock checksum mismatch: {prefix}")
+            native_sdk = add_webview2_sdk_notice(p, checksum, notices, sources)
             license_file = p.get("license_file")
             if license_file:
                 declared = pathlib.Path(license_file)
@@ -151,16 +178,16 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
                 source_names.append(prefix)
             rows.append(dict(name=name, version=version, source=p["source"], checksum=checksum, license=expression,
                              windows_resolved=p["id"] in windows_ids, license_file=license_file,
-                             notices=sorted(entries), fallback_metadata_only=not bool(entries), supplemental_notices=supplemental, canonical_license_text=canonical))
+                             notices=sorted(entries), fallback_metadata_only=not bool(entries), supplemental_notices=supplemental, canonical_license_text=canonical, native_sdk_notice=native_sdk))
         index = json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
         add_bytes(notices, "INDEX.json", index.encode())
         add_bytes(sources, "INDEX.json", index.encode())
         add_bytes(sources, "README.txt", ("Unmodified Cargo registry archives. SHA-256 values are in INDEX.json. "
                   "A .crate is a gzip-compressed tar archive. Includes potentially reciprocal or missing license declarations, "
-                  "even when not in the Windows resolve graph, plus Windows graph entries missing conventional notice files. Alternative license expressions are not a copyleft finding.\n").encode())
+                  "even when not in the Windows resolve graph, plus Windows graph entries missing conventional notice files. Alternative license expressions are not a copyleft finding. The WebView2 native SDK notice and origin evidence accompany its retained crate.\n").encode())
     summary = [
         "# Rust dependency notices", "",
-        "The ZIP contains unmodified upstream notice files from Cargo registry archives verified against Cargo.lock, separately labeled supplemental notices, and a pinned canonical MPL license text where explicitly reviewed.",
+        "The ZIP contains unmodified upstream notice files from Cargo registry archives verified against Cargo.lock, separately labeled supplemental notices, a pinned canonical MPL license text where explicitly reviewed, and the separately verified Microsoft WebView2 native SDK notice.",
         "The index records declared licenses, source checksums, and Windows-filtered resolution membership.",
         "It is intentionally broader than the linked Windows executable: tooling, optional and other platform entries can be present.",
         "Sources for packages flagged for manual review are published as RUST-RECIPROCAL-SOURCES.zip alongside the same versioned release.",

@@ -13,6 +13,19 @@ spec.loader.exec_module(notices)
 
 
 class NoticeTests(unittest.TestCase):
+    def test_webview2_sdk_notice_in_both_archives(self):
+        left, right = io.BytesIO(), io.BytesIO()
+        p = dict(name="webview2-com-sys", version="0.39.1")
+        with zipfile.ZipFile(left, "w") as a, zipfile.ZipFile(right, "w") as b:
+            row = notices.add_webview2_sdk_notice(p, notices.WEBVIEW2_CRATE_SHA256, a, b)
+            self.assertIsNone(notices.add_webview2_sdk_notice(dict(name="other"), "", a, b))
+            with self.assertRaisesRegex(ValueError, "Unreviewed WebView2"):
+                notices.add_webview2_sdk_notice(p, "bad", a, b)
+        for buf in (left, right):
+            with zipfile.ZipFile(buf) as z:
+                self.assertEqual(hashlib.sha256(z.read(row["path"])).hexdigest(), notices.WEBVIEW2_NOTICE_SHA256)
+                self.assertIn("native/webview2-com-sys-0.39.1/WebView2-SDK-origin.json", z.namelist())
+
     def test_selectors_canonical_mpl_text(self):
         buf = io.BytesIO()
         package = dict(name="selectors", version="0.41.0", license="MPL-2.0")

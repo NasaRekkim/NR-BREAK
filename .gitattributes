@@ -13,3 +13,6 @@
 
 # Preserve upstream license texts byte-for-byte on all platforms.
 LICENSES/*.txt text eol=lf
+
+# Preserve audited SDK provenance bytes across platforms.
+LICENSES/WebView2-SDK-origin.json text eol=lf
