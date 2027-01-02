@@ -2,6 +2,8 @@
 
 ## v2.1.0 (unreleased)
 
+- Share conflict classification between GUI and installer; ignore idle Amnezia driver/daemon, require manual active VPN disconnect, never automatically stop kernel drivers, and use non-waiting service stop with a bounded 10-second status wait. Refuse reinstall/dry-run while own engine is active.
+
 - Verify all nine native WebView2 SDK files against Microsoft's versioned NuGet package and include the exact SDK notice and origin evidence with the distribution and source archives.
 
 - Include the pinned full MPL-2.0 license text for selectors 0.41.0 with its retained original archive; distinguish canonical text from upstream notices and record exact artifact validation evidence.

@@ -7,7 +7,10 @@ The items below are planned acceptance criteria, not claims about shipped releas
 - [x] Automate Windows clean install, upgrade from v2.0.0, injected failure recovery and uninstall on hosted Windows VMs.
 - [x] Reproduce and document an 8.3 path ownership defect during maintainer-reported bare-metal Windows acceptance; upgrade, network checks, uninstall and rollback passed for the tested candidate.
 - [x] Maintainer-reported managed service stop, WinDivert cleanup and resource reporting passed on bare-metal Windows candidate 300f19b.
-- [ ] Retest live Tor cold start and verified local import; previous candidate failed downloading the official bundle with a certificate revocation endpoint offline.
+- [x] Maintainer-reported verified local Tor archive import, tamper rejection, live bootstrap to 100%, SOCKS port and clean stop passed on candidate c5bf9c6.
+- [ ] Online cold download still fails under the tested ISP with normal TLS; retain strict TLS and document the verified offline import requirement on affected networks.
+- [ ] Retest shared Amnezia conflict classification and bounded stop on revised candidate; active VPN must be disconnected manually.
+- [ ] Validate actual game session (CryCloud TCP 61088); synthetic HTTPS probes are not live gameplay.
 - [x] Maintainer-reported Keenetic mipsel install, service lifecycle, IPv4 baseline, upgrade, controlled rollback and uninstall passed on candidate 7c7742a.
 - [ ] Validate Keenetic mipsel reboot persistence and arm64 hardware.
 - [x] Add mandatory provenance verification for remote Windows bootstrap and updates; staged release attestation and tamper rejection tested.

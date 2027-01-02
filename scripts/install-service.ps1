@@ -7,6 +7,12 @@ param(
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "process-identity.ps1")
+. (Join-Path $PSScriptRoot "service-conflicts.ps1")
+# Do not rewrite live configuration or invoke a duplicate engine dry-run.
+$existingService = Get-Service -Name "win-dpi-bypass" -ErrorAction SilentlyContinue
+if (($existingService -and $existingService.Status -ne "Stopped") -or @(Get-NrOwnProcesses -OwnerRoot $Root -Names @("winws2")).Count) {
+    throw "NR-BREAK is already active. Stop it using the managed StopDpi action before reinstalling or validating its configuration."
+}
 $LogsDir = Join-Path $Root "logs"
 $ListsDir = Join-Path $Root "lists"
 New-Item -ItemType Directory -Force -Path $LogsDir, $ListsDir | Out-Null
@@ -124,23 +130,9 @@ if ($ConfOnly) {
     exit 0
 }
 
+# Check again immediately before service changes, even for direct CLI installation.
+Confirm-NrConflicts -ForceConflicts:$ForceConflicts
 $ErrorActionPreference = "Continue"
-if ($ForceConflicts) {
-    $ErrorActionPreference = "Stop"
-    $Conflicts = @("zapret", "GoodByeDPI", "ByeDPI", "Amnezia VPN (tunnel)", "AmneziaVPNSplitTunnel", "HappService", "AmneziaWG*")
-    $services = @(Get-Service -Name $Conflicts -ErrorAction SilentlyContinue)
-    $services += @(Get-Service -DisplayName "Amnezia VPN (tunnel)" -ErrorAction SilentlyContinue)
-    $services | Where-Object { $_.Status -eq "Running" } | Sort-Object Name -Unique | ForEach-Object {
-        Stop-Service -InputObject $_ -ErrorAction Stop
-        $_.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(10))
-    }
-    # An adapter-only conflict cannot safely be resolved by guessing a service or disabling the adapter.
-    $upVpn = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
-        $_.Status -eq "Up" -and ($_.Name -like "*Amnezia*" -or $_.InterfaceDescription -like "*Amnezia*")
-    }
-    if ($upVpn) { throw "Amnezia VPN adapter is still active. Disconnect the tunnel manually before starting NR-BREAK." }
-    $ErrorActionPreference = "Continue"
-}
 
 # Stop this installation's service and only unload an unused shared driver.
 Stop-NrDpi -OwnerRoot $Root

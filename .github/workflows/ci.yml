@@ -140,6 +140,14 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File tests/test-process-identity.ps1
 
+      - name: Test service conflict classification and bounded stop (mocked)
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tests/test-service-conflicts.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/test-service-conflicts.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run updater unit tests
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests/test-updater.ps1

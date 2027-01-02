@@ -1,6 +1,4 @@
-use crate::state::{
-    map_service_status, ServiceState, CONFLICT_SERVICES, CREATE_NO_WINDOW, SERVICE_NAME,
-};
+use crate::state::{map_service_status, ServiceState, CREATE_NO_WINDOW, SERVICE_NAME};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -70,35 +68,43 @@ pub fn run_process_action(root: &Path, action: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-pub fn find_running_conflicts() -> Vec<String> {
-    let joined = CONFLICT_SERVICES
-        .iter()
-        .map(|s| format!("'{}'", s))
-        .collect::<Vec<_>>()
-        .join(",");
-    let ps = format!(
-        "$hits = @(); \
-$hits += Get-Service -Name {},'AmneziaWG*' -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Running' }} | ForEach-Object {{ $_.Name }}; \
-$hits += Get-Service -DisplayName 'Amnezia VPN (tunnel)' -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Running' }} | ForEach-Object {{ $_.Name }}; \
-$upVpn = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Up' -and ($_.Name -like '*Amnezia*' -or $_.InterfaceDescription -like '*Amnezia*') }}; \
-if ($upVpn -and -not ($hits -match 'Amnezia')) {{ $hits += 'AmneziaVPN (active tunnel)' }}; \
-$hits | Select-Object -Unique",
-        joined
-    );
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command", &ps])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-
-    if let Ok(o) = out {
-        return String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(ToString::to_string)
-            .collect();
+pub fn find_running_conflicts(root: &Path) -> Result<Vec<String>, String> {
+    let script = root.join("scripts").join("service-conflicts.ps1");
+    if !script.is_file() {
+        return Err("Missing service conflict helper".to_string());
     }
-    Vec::new()
+    let out = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script.to_string_lossy().as_ref(),
+            "-ListOnly",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("Не удалось проверить конфликтующие службы и сетевые адаптеры.".to_string());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut services = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if let Some(name) = line.strip_prefix("Service:") {
+            services.push(name.to_string());
+        } else if let Some(name) = line
+            .strip_prefix("VPN:")
+            .or_else(|| line.strip_prefix("Manual:"))
+        {
+            return Err(format!(
+                "Активный VPN или служба {name}: отключите конфликт вручную."
+            ));
+        } else {
+            return Err("Некорректный результат проверки конфликтов.".to_string());
+        }
+    }
+    Ok(services)
 }
 
 pub fn stop_dpi_service(root: &Path) -> Result<bool, String> {
@@ -111,7 +117,7 @@ pub fn start_dpi_service(
     stop_conflicts: bool,
     autostart: bool,
 ) -> Result<bool, String> {
-    let conflicts = find_running_conflicts();
+    let conflicts = find_running_conflicts(root)?;
     if !conflicts.is_empty() && !stop_conflicts {
         return Err(format!("CONFLICTS:{}", conflicts.join(", ")));
     }
