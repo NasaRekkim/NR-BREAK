@@ -6,7 +6,8 @@ The items below are planned acceptance criteria, not claims about shipped releas
 - [ ] Review the installer, proxy helper and regression tests in a pull request.
 - [x] Automate Windows clean install, upgrade from v2.0.0, injected failure recovery and uninstall on hosted Windows VMs.
 - [x] Reproduce and document an 8.3 path ownership defect during maintainer-reported bare-metal Windows acceptance; upgrade, network checks, uninstall and rollback passed for the tested candidate.
-- [ ] Retest service stop, WinDivert cleanup and resource reporting on the revised candidate.
+- [x] Maintainer-reported managed service stop, WinDivert cleanup and resource reporting passed on bare-metal Windows candidate 300f19b.
+- [ ] Retest live Tor cold start and verified local import; previous candidate failed downloading the official bundle with a certificate revocation endpoint offline.
 - [x] Maintainer-reported Keenetic mipsel install, service lifecycle, IPv4 baseline, upgrade, controlled rollback and uninstall passed on candidate 7c7742a.
 - [ ] Validate Keenetic mipsel reboot persistence and arm64 hardware.
 - [x] Add mandatory provenance verification for remote Windows bootstrap and updates; staged release attestation and tamper rejection tested.

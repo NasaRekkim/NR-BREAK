@@ -25,7 +25,7 @@ Replace the placeholder with the actual digest. The router checks the digest and
 - Verify the installer and portable artifact using the same workflow identity. Keep other networking software unchanged; do not force-stop third-party processes.
 - Confirm clean install, UI launch and three user lists retained on v2.0.0 upgrade. Record actual service status before start, after start and after stop; verify basic local/network functionality and check rollback on an isolated test installation.
 - Confirm uninstall does not leave the NR-BREAK service or change unrelated settings. Verify Defender/DNS settings are unchanged unless explicitly opted in.
-- Optional Tor: a cold start must restore from the pinned archive, preserve state, and report bootstrap status. Do not intentionally corrupt a live production cache; use the offline fixture test instead.
+- Optional Tor: a cold start must restore from the pinned archive, preserve state, and report bootstrap status. If the official download fails TLS validation, do not disable certificate or revocation checking. Obtain the official pinned archive through a trusted connection, stop the gateway and run `powershell -NoProfile -File .\scripts\gateway.ps1 -PrepareOnly -LocalBundle 'C:\path\tor-expert-bundle-windows-x86_64-16.0.4.tar.gz'` from the installation directory. Test the subsequent live cold start separately. Do not intentionally corrupt a live production cache; use the offline fixture test instead.
 
 ## Keenetic arm64 and mipsel manual acceptance (separately)
 

@@ -2,6 +2,8 @@
 
 ## v2.1.0 (unreleased)
 
+- Add a hash-verified offline Tor bundle import path and include `lencr.org` in the managed domain list to address reported certificate revocation endpoint resets; retain normal TLS validation.
+
 - Require a trusted user-supplied Spotify proxy; remove public proxy discovery.
 - Stop creating antivirus exclusions and make bootstrap DNS changes opt-in.
 - Add isolated proxy tests, dependency audit workflow and English maintenance documentation.

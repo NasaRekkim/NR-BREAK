@@ -4,7 +4,8 @@
 param(
     [switch]$Stop,
     [switch]$Status,
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    [string]$LocalBundle
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,6 +27,10 @@ $TorRc = Join-Path $TorDir "torrc"
 $TorLog = Join-Path $TorDir "tor.log"
 $ExpectedSha256 = "A604C095282582FB7A466A47C945715F0EA148CBE8BBFE71A070970C702DBBD9"
 
+if ($PSBoundParameters.ContainsKey('LocalBundle') -and (-not $PrepareOnly -or $Stop -or $Status -or [string]::IsNullOrWhiteSpace($LocalBundle))) {
+    throw 'Use -PrepareOnly -LocalBundle <official archive path> without -Stop or -Status.'
+}
+
 $Existing = Get-NrOwnProcesses -OwnerRoot $TorDir -Names @("tor")
 
 if ($Status) {
@@ -44,6 +49,9 @@ if ($Stop) {
 }
 
 if ($Existing) {
+    if ($PSBoundParameters.ContainsKey('LocalBundle')) {
+        throw 'Stop the NR-BREAK gateway before importing a Tor bundle.'
+    }
     Write-Host "[OK] Шлюз уже запущен на 127.0.0.1:9050 (PID: $($Existing.Id))." -ForegroundColor Green
     exit 0
 }
@@ -52,6 +60,9 @@ New-Item -ItemType Directory -Force -Path $TorDir | Out-Null
 $Archive = Join-Path $TorDir "tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
 $lock = [IO.File]::Open((Join-Path $TorDir '.prepare.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 try {
+    if ($PSBoundParameters.ContainsKey('LocalBundle')) {
+        Import-NrVerifiedTorBundle -Source $LocalBundle -Archive $Archive -ExpectedSha256 $ExpectedSha256
+    }
     if ((Test-Path -LiteralPath $Archive) -and (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $ExpectedSha256) {
         Remove-Item -LiteralPath $Archive -Force
         throw "Cached Tor bundle failed SHA-256 verification; retry to download it again."
@@ -77,7 +88,7 @@ try {
         } finally {
             Remove-Item -LiteralPath $tempArchive -Force -ErrorAction SilentlyContinue
         }
-        if (-not (Test-Path -LiteralPath $Archive)) { throw "Could not download Tor Expert Bundle." }
+        if (-not (Test-Path -LiteralPath $Archive)) { throw "Could not download Tor Expert Bundle using normal TLS validation. Obtain the official pinned archive on a trusted connection and run gateway.ps1 -PrepareOnly -LocalBundle <path>." }
     }
     Install-VerifiedTorCache -Archive $Archive -Destination $TorDir -ExpectedSha256 $ExpectedSha256
 } finally {

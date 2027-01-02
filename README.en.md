@@ -9,7 +9,7 @@ NR-BREAK is an independently maintained, open-source control and diagnostics app
 - A Rust/Tauri desktop control layer for Windows x64, with a service lifecycle manager and local diagnostics.
 - Shell-based lifecycle management on supported Keenetic Entware targets (arm64 and mipsel; IPv4 only).
 - Versioned profiles, release checks, integrity verification and backup/rollback workflows.
-- Optional networking integrations. The Tor gateway retains the pinned verified archive and refreshes its executable directory on each cold start; the external IP test is explicitly user-initiated. Automatic download is restricted to official Tor servers. The Spotify helper requires a trusted user-supplied proxy; public proxy discovery is not supported.
+- Optional networking integrations. The Tor gateway retains the pinned verified archive and refreshes its executable directory on each cold start; the external IP test is explicitly user-initiated. Automatic download is restricted to official Tor servers with normal TLS validation. If unavailable, obtain the pinned official archive on a trusted connection, stop the gateway, and from the installation directory run `powershell -NoProfile -File .\scripts\gateway.ps1 -PrepareOnly -LocalBundle 'C:\path\tor-expert-bundle-windows-x86_64-16.0.4.tar.gz'`. The import checks the pinned SHA-256 before replacing the cache and does not launch Tor. The Spotify helper requires a trusted user-supplied proxy; public proxy discovery is not supported.
 
 ## Installation and trust
 

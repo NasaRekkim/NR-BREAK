@@ -1,3 +1,35 @@
+# Import a local, pinned official archive without relaxing TLS validation.
+# The caller holds the cache preparation lock. Verify the staged bytes before promotion.
+function Import-NrVerifiedTorBundle {
+    param(
+        [Parameter(Mandatory=$true)][string]$Source,
+        [Parameter(Mandatory=$true)][string]$Archive,
+        [Parameter(Mandatory=$true)][string]$ExpectedSha256
+    )
+    $ErrorActionPreference = 'Stop'
+    if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
+        throw 'Local Tor bundle is not a file.'
+    }
+    $stage = $Archive + '.import-' + [guid]::NewGuid().ToString('N')
+    try {
+        Copy-Item -LiteralPath $Source -Destination $stage
+        if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $ExpectedSha256) {
+            throw 'Local Tor bundle SHA-256 mismatch; cache unchanged.'
+        }
+        if (Test-Path -LiteralPath $Archive) {
+            if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -eq $ExpectedSha256) {
+                return
+            }
+            # Same-directory replacement; never promote an unverified archive.
+            [IO.File]::Replace($stage, $Archive, ($stage + '.previous'))
+        } else {
+            [IO.File]::Move($stage, $Archive)
+        }
+    } finally {
+        Remove-Item -LiteralPath $stage, ($stage + '.previous') -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # Recreate executable files from the pinned archive before every cold start.
 function Install-VerifiedTorCache {
     param(
