@@ -6,6 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "process-identity.ps1")
 $LogsDir = Join-Path $Root "logs"
 $ListsDir = Join-Path $Root "lists"
 New-Item -ItemType Directory -Force -Path $LogsDir, $ListsDir | Out-Null
@@ -70,11 +71,18 @@ try {
 } catch {}
 
 if ($RootSafe -match '\s') {
-    $Junction = "C:\ProgramData\NR-BREAK-Runtime"
-    if (Test-Path $Junction) {
-        cmd.exe /c "rmdir `"$Junction`"" 2>&1 | Out-Null
+    $Junction = Join-Path $env:ProgramData 'NR-BREAK-Runtime'
+    $entry = Get-Item -LiteralPath $Junction -Force -ErrorAction SilentlyContinue
+    if ($entry) {
+        $base = Get-NrCanonicalPath $Root
+        $target = Get-NrCanonicalPath $Junction
+        if ($entry.LinkType -ne 'Junction' -or -not $base -or -not $target -or -not [string]::Equals($base, $target, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Runtime junction is not owned by this installation; refusing to replace it.'
+        }
+    } else {
+        & cmd.exe /d /c "mklink /J `"$Junction`" `"$Root`"" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create runtime junction.' }
     }
-    cmd.exe /c "mklink /J `"$Junction`" `"$Root`"" | Out-Null
     if ((Test-Path $Junction) -and (Test-Path "$Junction\bin\win\winws2.exe")) {
         $null = & icacls.exe $Junction /L /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-32-545:RX" 2>&1
         $RootSafe = $Junction.Replace("\", "/")
@@ -124,21 +132,8 @@ if ($ForceConflicts) {
     }
 }
 
-& sc.exe stop "win-dpi-bypass" 2>&1 | Out-Null
-Get-Process winws2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Root*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-
-for ($i = 0; $i -lt 10; $i++) {
-    $own = Get-Process winws2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Root*" }
-    if (-not $own) { break }
-    Start-Sleep -Milliseconds 300
-}
-
-# Stop WinDivert only if no other foreign WinDivert consumer is active
-$ForeignConsumers = @(Get-Process -Name "winws","winws2","goodbyedpi","byedpi" -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -notlike "$Root*") })
-if ($ForeignConsumers.Count -eq 0) {
-    & sc.exe stop "WinDivert" 2>&1 | Out-Null
-    Start-Sleep -Milliseconds 800
-}
+# Stop this installation's service and only unload an unused shared driver.
+Stop-NrDpi -OwnerRoot $Root
 
 $StartMode = if ($NoAutostart) { "demand" } else { "auto" }
 $BinPath = "$ExeSafe @$ConfSafe"

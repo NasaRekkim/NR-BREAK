@@ -12,6 +12,7 @@ $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "process-identity.ps1")
 $LogsDir = Join-Path $Root "logs"
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -19,7 +20,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Version = if (Test-Path (Join-Path $Root "VERSION")) { (Get-Content (Join-Path $Root "VERSION") -Raw).Trim() } else { "unknown" }
 $Svc = Get-Service -Name "win-dpi-bypass" -ErrorAction SilentlyContinue
 $SvcStatus = if ($Svc) { $Svc.Status.ToString() } else { "Missing" }
-$WinwsProc = Get-Process -Name "winws2" -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Root*" } | Select-Object -First 1
+$WinwsProc = Get-NrOwnProcesses -OwnerRoot $Root -Names @("winws2") | Select-Object -First 1
 $MemMb = if ($WinwsProc) { [math]::Round($WinwsProc.WorkingSet64 / 1MB, 2) } else { 0 }
 $CpuSec = if ($WinwsProc) { [math]::Round($WinwsProc.CPU, 2) } else { 0 }
 

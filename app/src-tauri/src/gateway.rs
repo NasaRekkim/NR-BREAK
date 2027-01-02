@@ -1,5 +1,5 @@
 use crate::config::render_torrc;
-use crate::service::kill_own_processes;
+use crate::service::run_process_action;
 use crate::state::{GatewayState, CREATE_NO_WINDOW};
 use std::fs;
 use std::os::windows::process::CommandExt;
@@ -8,20 +8,9 @@ use std::process::Command;
 use std::time::Duration;
 
 pub fn is_own_tor_running(root: &Path) -> bool {
-    let tor_exe = root.join("_cache").join("tor").join("tor").join("tor.exe");
-    let tor_esc = tor_exe.to_string_lossy().replace('\'', "''");
-    let ps = format!(
-        "if (Get-Process -Name tor -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }}) {{ 'YES' }}",
-        tor_esc
-    );
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command", &ps])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    if let Ok(o) = out {
-        return String::from_utf8_lossy(&o.stdout).contains("YES");
-    }
-    false
+    run_process_action(root, "GatewayStatus")
+        .map(|out| out.lines().any(|line| line.trim() == "YES"))
+        .unwrap_or(false)
 }
 
 pub fn get_gateway_state(root: &Path) -> GatewayState {
@@ -45,7 +34,7 @@ pub fn get_gateway_state(root: &Path) -> GatewayState {
 pub fn set_gateway_enabled(root: &Path, enable: bool) -> Result<GatewayState, String> {
     let tor_dir = root.join("_cache").join("tor");
     if !enable {
-        kill_own_processes(&tor_dir, &["tor", "lyrebird", "snowflake-client"]);
+        run_process_action(root, "GatewayStop")?;
         return Ok(GatewayState::Stopped);
     }
 

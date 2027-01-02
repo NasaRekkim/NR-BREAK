@@ -16,6 +16,7 @@ try {
 $Root = Split-Path -Parent $PSScriptRoot
 $TorDir = Join-Path $Root "_cache\tor"
 . (Join-Path $PSScriptRoot "gateway-cache.ps1")
+. (Join-Path $PSScriptRoot "process-identity.ps1")
 $TorExe = Join-Path $TorDir "tor\tor.exe"
 $PtDir = Join-Path $TorDir "tor\pluggable_transports"
 $LyrebirdExe = Join-Path $PtDir "lyrebird.exe"
@@ -25,7 +26,7 @@ $TorRc = Join-Path $TorDir "torrc"
 $TorLog = Join-Path $TorDir "tor.log"
 $ExpectedSha256 = "A604C095282582FB7A466A47C945715F0EA148CBE8BBFE71A070970C702DBBD9"
 
-$Existing = Get-Process -Name "tor" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $TorExe }
+$Existing = Get-NrOwnProcesses -OwnerRoot $TorDir -Names @("tor")
 
 if ($Status) {
     if ($Existing) {
@@ -37,10 +38,7 @@ if ($Status) {
 }
 
 if ($Stop) {
-    foreach ($exe in @($TorExe, $LyrebirdExe, $SnowflakeLegacyExe)) {
-        $pName = [IO.Path]::GetFileNameWithoutExtension($exe)
-        Get-Process -Name $pName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -ErrorAction SilentlyContinue
-    }
+    Stop-NrOwnProcesses -OwnerRoot $TorDir -Names @("tor","lyrebird","snowflake-client")
     Write-Host "[OK] Шлюз Tor остановлен." -ForegroundColor Green
     exit 0
 }

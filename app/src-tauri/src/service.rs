@@ -39,35 +39,35 @@ pub fn query_service_info() -> ServiceInfo {
     }
 }
 
-pub fn kill_own_processes(root: &Path, names: &[&str]) {
-    let root_esc = root.to_string_lossy().replace('\'', "''");
-    let joined = names
-        .iter()
-        .map(|n| format!("'{}'", n))
-        .collect::<Vec<_>>()
-        .join(",");
-    let ps = format!(
-        "Get-Process -Name {} -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{}*' }} | Stop-Process -Force -ErrorAction SilentlyContinue",
-        joined, root_esc
-    );
-    let _ = Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command", &ps])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-}
-
-pub fn has_foreign_windivert_consumer(root: &Path) -> bool {
-    let root_esc = root.to_string_lossy().replace('\'', "''");
-    let ps = format!(
-        "if (Get-Process -Name winws,winws2,goodbyedpi,byedpi -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and ($_.Path -notlike '{}*') }}) {{ 'YES' }}",
-        root_esc
-    );
-    Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command", &ps])
+pub fn run_process_action(root: &Path, action: &str) -> Result<String, String> {
+    let script = root.join("scripts").join("process-identity.ps1");
+    if !script.is_file() {
+        return Err("Missing process identity helper".to_string());
+    }
+    let out = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script.to_string_lossy().as_ref(),
+            "-Root",
+            root.to_string_lossy().as_ref(),
+            "-Action",
+            action,
+        ])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("YES"))
-        .unwrap_or(false)
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(err
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("Process identity action failed")
+            .to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 pub fn find_running_conflicts() -> Vec<String> {
@@ -97,21 +97,7 @@ pub fn find_running_conflicts() -> Vec<String> {
 }
 
 pub fn stop_dpi_service(root: &Path) -> Result<bool, String> {
-    let _ = Command::new("sc.exe")
-        .args(["stop", SERVICE_NAME])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    let _ = Command::new("sc.exe")
-        .args(["config", SERVICE_NAME, "start=", "demand"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    kill_own_processes(root, &["winws2"]);
-    if !has_foreign_windivert_consumer(root) {
-        let _ = Command::new("sc.exe")
-            .args(["stop", "WinDivert"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-    }
+    run_process_action(root, "StopDpi")?;
     Ok(false)
 }
 
