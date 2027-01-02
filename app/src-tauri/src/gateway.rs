@@ -53,41 +53,49 @@ pub fn set_gateway_enabled(root: &Path, enable: bool) -> Result<GatewayState, St
         return Ok(get_gateway_state(root));
     }
 
-    let tor_exe = tor_dir.join("tor").join("tor.exe");
-    if tor_exe.exists() {
-        let log_path = tor_dir.join("tor.log");
-        let _ = fs::remove_file(&log_path);
-        let torrc_path = tor_dir.join("torrc");
-        let torrc = render_torrc(root, &tor_dir);
-        let _ = fs::write(&torrc_path, torrc);
-        let _ = Command::new(&tor_exe)
-            .args(["-f", "torrc"])
-            .current_dir(&tor_dir)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-        std::thread::sleep(Duration::from_millis(600));
+    let script = root.join("scripts").join("gateway.ps1");
+    if !script.is_file() {
+        return Err("Missing gateway preparation script".to_string());
+    }
+    let out = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script.to_string_lossy().as_ref(),
+            "-PrepareOnly",
+        ])
+        .current_dir(root)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(err
+            .lines()
+            .next()
+            .unwrap_or("Gateway preparation failed")
+            .to_string());
+    }
+    if is_own_tor_running(root) {
         return Ok(get_gateway_state(root));
     }
-
-    let script = root.join("scripts").join("gateway.ps1");
-    if script.exists() {
-        let out = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                script.to_string_lossy().as_ref(),
-            ])
-            .current_dir(root)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(err.lines().next().unwrap_or("Ошибка запуска Tor").to_string());
-        }
+    let tor_exe = tor_dir.join("tor").join("tor.exe");
+    let log_path = tor_dir.join("tor.log");
+    match fs::remove_file(&log_path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
     }
+    let torrc = render_torrc(root, &tor_dir);
+    fs::write(tor_dir.join("torrc"), torrc).map_err(|e| e.to_string())?;
+    Command::new(&tor_exe)
+        .args(["-f", "torrc"])
+        .current_dir(&tor_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(Duration::from_millis(600));
 
     Ok(get_gateway_state(root))
 }

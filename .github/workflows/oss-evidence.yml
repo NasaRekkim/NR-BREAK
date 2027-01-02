@@ -81,7 +81,18 @@ jobs:
           grep -Ei 'license|licence|copyright|notice|copying' evidence/archive-members.txt > evidence/notice-paths.txt || true
           echo "Official signature, pinned SHA-256 and mirror byte comparison passed. Archive was not executed." >> "$GITHUB_STEP_SUMMARY"
           echo "Mirror verification creates one technical asset download, not a user." >> "$GITHUB_STEP_SUMMARY"
+          mkdir evidence/upstream-docs
+          for member in conjure libevent lyrebird openssl tor zlib; do
+            tar -xOzf "$RUNNER_TEMP/$name" "docs/$member.txt" > "evidence/upstream-docs/$member.txt"
+            test -s "evidence/upstream-docs/$member.txt"
+          done
+          (cd evidence/upstream-docs && sha256sum *.txt) > evidence/upstream-docs-SHA256SUMS.txt
+          echo "Preserved six upstream component documents from the signed archive; inspect contents for license and source obligations." >> "$GITHUB_STEP_SUMMARY"
           cat evidence/notice-paths.txt
+          for doc in evidence/upstream-docs/*.txt; do
+            echo "=== $doc ==="
+            head -n 8 "$doc"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tor-origin-evidence

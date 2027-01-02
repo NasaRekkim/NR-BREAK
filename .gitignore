@@ -9,3 +9,6 @@ logs-export.path
 *.tmp
 *.bak
 *.conf
+
+LICENSES/generated-rust/
+__pycache__/

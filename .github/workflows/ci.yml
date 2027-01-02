@@ -49,6 +49,9 @@ jobs:
       - name: Generate dependency SBOM and verify exact binary notices
         run: python3 scripts/generate-sbom.py --output /tmp/SBOM.spdx.json
 
+      - name: Test license packaging integrity
+        run: python3 -m unittest discover -s tests -p test_rust_notices.py
+
       - name: Shell and JS syntax checks
         run: |
           for f in keenetic/*.sh; do
@@ -130,6 +133,10 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests/test-updater.ps1
 
+      - name: Test verified Tor cache preparation (no process start)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-gateway-cache.ps1
+
       - name: Test trusted proxy configuration and restore
         shell: pwsh
         run: pwsh -NoProfile -File tests/test-spotify-proxy.ps1
@@ -142,6 +149,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '20'
+
+      - name: Package exact upstream Rust notices and review sources
+        shell: pwsh
+        run: |
+          cargo metadata --manifest-path app/src-tauri/Cargo.toml --locked --format-version 1 > "$env:RUNNER_TEMP/cargo-all.json"
+          cargo metadata --manifest-path app/src-tauri/Cargo.toml --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc > "$env:RUNNER_TEMP/cargo-windows.json"
+          python scripts/package-rust-notices.py --all "$env:RUNNER_TEMP/cargo-all.json" --windows "$env:RUNNER_TEMP/cargo-windows.json" --lock app/src-tauri/Cargo.lock --output LICENSES/generated-rust --sources "$env:RUNNER_TEMP/RUST-RECIPROCAL-SOURCES.zip"
 
       - name: Build Windows installer for review (no publication)
         working-directory: app
@@ -169,7 +183,7 @@ jobs:
           $uninstaller = Join-Path $installDir 'uninstall.exe'
           try {
             Invoke-CheckedProcess $installer[0].FullName @('/S', "/D=$installDir")
-            foreach ($file in @('nr-break.exe','VERSION','LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/README.md','bin/win/winws2.exe','bin/win/cygwin1.dll','config/profile.args','scripts/install-service.ps1','uninstall.exe')) {
+            foreach ($file in @('nr-break.exe','VERSION','LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/README.md','LICENSES/generated-rust/RUST-DEPENDENCY-NOTICES.zip','LICENSES/generated-rust/README.md','bin/win/winws2.exe','bin/win/cygwin1.dll','config/profile.args','scripts/install-service.ps1','uninstall.exe')) {
               if (-not (Test-Path (Join-Path $installDir $file) -PathType Leaf)) { throw "Missing installed file: $file" }
             }
             $version = (Get-Content 'VERSION' -Raw).Trim()
