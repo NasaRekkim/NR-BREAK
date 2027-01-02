@@ -62,7 +62,7 @@ try {
         Write-Host "[INFO] Downloading verified Tor Expert Bundle 16.0.4 (~23 MB)..."
         $Urls = @(
             "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz",
-            "https://github.com/NasaRekkim/NR-BREAK/releases/download/tor-bundle/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
+            "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
         )
         $tempArchive = "$Archive.download"
         try {

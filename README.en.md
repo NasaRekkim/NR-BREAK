@@ -9,13 +9,13 @@ NR-BREAK is an independently maintained, open-source control and diagnostics app
 - A Rust/Tauri desktop control layer for Windows x64, with a service lifecycle manager and local diagnostics.
 - Shell-based lifecycle management on supported Keenetic Entware targets (arm64 and mipsel; IPv4 only).
 - Versioned profiles, release checks, integrity verification and backup/rollback workflows.
-- Optional networking integrations. The Tor gateway retains the pinned verified archive and refreshes its executable directory on each cold start; the external IP test is explicitly user-initiated. The Spotify helper requires a trusted user-supplied proxy; public proxy discovery is not supported.
+- Optional networking integrations. The Tor gateway retains the pinned verified archive and refreshes its executable directory on each cold start; the external IP test is explicitly user-initiated. Automatic download is restricted to official Tor servers. The Spotify helper requires a trusted user-supplied proxy; public proxy discovery is not supported.
 
 ## Installation and trust
 
 Use the [official releases](https://github.com/NasaRekkim/NR-BREAK/releases) and read the Russian installation documentation. The automatic Windows installer/updater requires the official GitHub CLI (`gh`) authenticated to GitHub; it stops if release provenance cannot be verified. Review `SHA256SUMS.txt` and GitHub build provenance before running binaries. A checksum alone does not establish authenticity. Do not disable antivirus protection. DNS changes in the revised bootstrap are opt-in.
 
-The application currently needs elevated privileges on Windows. Desktop privilege separation and automatic Keenetic provenance verification are planned, not complete. See [SECURITY.md](SECURITY.md).
+The application currently needs elevated privileges on Windows. Desktop privilege separation and on-router automatic provenance verification remain planned. Keenetic updates require an independently verified local archive and trusted SHA-256; see [release validation](docs/RELEASE_VALIDATION.md). See [SECURITY.md](SECURITY.md).
 
 ## Development
 

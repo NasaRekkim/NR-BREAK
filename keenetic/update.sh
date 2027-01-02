@@ -1,123 +1,158 @@
 #!/bin/sh
-# NR-BREAK Keenetic Verified Updater with SHA-256 Check and Rollback (v1.4.0+)
-set -e
+# NR-BREAK Keenetic offline update: verify attestation on a trusted workstation,
+# transfer the archive, and supply its independently calculated SHA-256.
+set -eu
 
-REPO="NasaRekkim/NR-BREAK"
 INSTALL_DIR="/opt/dpi-bypass"
 INIT_SCRIPT="/opt/etc/init.d/S99zz-dpi-bypass"
-TMP_DIR="/opt/tmp/nr-break-update"
-BACKUP_DIR="/opt/tmp/nr-break-backup"
+NDM_HOOK="/opt/etc/ndm/netfilter.d/100-dpi-bypass.sh"
+ARCHIVE=""
+EXPECTED=""
 FORCE=0
+VERIFY_ONLY=0
 
-if [ "$1" = "--force" ]; then
-    FORCE=1
+usage() {
+    echo "Usage: $0 --local /path/to/NR-BREAK-vX.Y.Z-keenetic.tar.gz --sha256 HASH [--force] [--verify-only]"
+    echo "Verify the GitHub release attestation on a trusted computer first; see README / docs/RELEASE_VALIDATION.md."
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --local) [ "$#" -ge 2 ] || { usage >&2; exit 2; }; ARCHIVE="$2"; shift 2 ;;
+        --sha256) [ "$#" -ge 2 ] || { usage >&2; exit 2; }; EXPECTED="$2"; shift 2 ;;
+        --force) FORCE=1; shift ;;
+        --verify-only) VERIFY_ONLY=1; shift ;;
+        --help|-h) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+if [ ! -f "$ARCHIVE" ] || ! printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+    echo "[ERROR] A local archive and an independently obtained 64-digit SHA-256 are required." >&2
+    usage >&2
+    exit 2
 fi
-
-normalize_ver() {
-    printf '%s' "$1" | tr -d ' \r\n' | sed 's/^[vV]//'
+EXPECTED="$(printf '%s' "$EXPECTED" | tr '[:upper:]' '[:lower:]')"
+if [ "$VERIFY_ONLY" -eq 1 ]; then
+    TMP_ROOT="${TMPDIR:-/tmp}"
+else
+    TMP_ROOT="/opt/tmp"
+    mkdir -p "$TMP_ROOT"
+fi
+TMP_DIR="$(mktemp -d "$TMP_ROOT/nr-break-update.XXXXXX")"
+PRESERVE=0
+cleanup() {
+    if [ "$PRESERVE" -eq 1 ]; then
+        echo "[WARN] Recovery backup retained at $TMP_DIR" >&2
+    else
+        rm -rf "$TMP_DIR"
+    fi
 }
-
-ver_to_num() {
-    v="$(normalize_ver "$1")"
-    maj="$(printf '%s' "$v" | awk -F. '{print ($1+0)}')"
-    min="$(printf '%s' "$v" | awk -F. '{print ($2+0)}')"
-    pat="$(printf '%s' "$v" | awk -F. '{print ($3+0)}')"
-    printf '%d' $(( maj * 1000000 + min * 1000 + pat ))
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+mkdir "$TMP_DIR/stage"
+cp "$ARCHIVE" "$TMP_DIR/candidate.tar.gz"
+ACTUAL="$(sha256sum "$TMP_DIR/candidate.tar.gz" | awk '{print tolower($1)}')"
+if [ "$ACTUAL" != "$EXPECTED" ]; then
+    echo "[ERROR] SHA-256 mismatch; installation not touched." >&2
+    exit 1
+fi
+# Reject obvious archive traversal before extraction. Authenticity is established
+# on the trusted workstation, not by the router hash check alone.
+tar -tzf "$TMP_DIR/candidate.tar.gz" > "$TMP_DIR/members"
+if ! awk '/^\// || /(^|\/)\.\.(\/|$)/ { bad=1 } END { exit bad }' "$TMP_DIR/members"; then
+    echo "[ERROR] Unsafe archive member." >&2
+    exit 1
+fi
+tar -xzf "$TMP_DIR/candidate.tar.gz" -C "$TMP_DIR/stage"
+STAGE="$TMP_DIR/stage"
+if [ ! -f "$STAGE/keenetic/install.sh" ] || [ ! -f "$STAGE/VERSION" ]; then
+    echo "[ERROR] Staged Keenetic package is incomplete." >&2
+    exit 1
+fi
+valid_version() {
+    printf '%s\n' "$1" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$'
 }
-
-LOCAL_VER="0.0.0"
+NEW_VER="$(tr -d '\r\n' < "$STAGE/VERSION")"
+if ! valid_version "$NEW_VER"; then
+    echo "[ERROR] Invalid staged VERSION." >&2
+    exit 1
+fi
+echo "[OK] Local SHA-256 and package structure verified: $NEW_VER"
+if [ "$VERIFY_ONLY" -eq 1 ]; then
+    echo "[OK] Verification only; no installation or service changes."
+    exit 0
+fi
+LOCAL_VER=0.0.0
 if [ -f "$INSTALL_DIR/VERSION" ]; then
-    LOCAL_VER="$(normalize_ver "$(cat "$INSTALL_DIR/VERSION")")"
+    LOCAL_VER="$(tr -d '\r\n' < "$INSTALL_DIR/VERSION")"
+    if ! valid_version "$LOCAL_VER"; then
+        echo "[ERROR] Invalid installed VERSION; inspect before updating." >&2
+        exit 1
+    fi
 fi
-
-AUTH_HEADER=""
-if [ -n "$GITHUB_TOKEN" ]; then
-    AUTH_HEADER="Authorization: Bearer $GITHUB_TOKEN"
-fi
-
-echo "[INFO] Local version: $LOCAL_VER"
-API_JSON="$(curl -fsSL ${AUTH_HEADER:+-H "$AUTH_HEADER"} -H "User-Agent: nr-break-keenetic-updater" "https://api.github.com/repos/$REPO/releases/latest")" || {
-    echo "[ERROR] Failed to query GitHub Releases API."
+if [ "$FORCE" -ne 1 ] && ! awk -v old="$LOCAL_VER" -v new="$NEW_VER" 'BEGIN {
+    split(old,a,"."); split(new,b,".")
+    for(i=1;i<=3;i++) {
+        if(b[i]+0>a[i]+0) exit 0
+        if(b[i]+0<a[i]+0) exit 1
+    }
     exit 1
-}
-
-LATEST_TAG="$(printf '%s\n' "$API_JSON" | grep -m1 '"tag_name"' | sed 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')"
-LATEST_VER="$(normalize_ver "$LATEST_TAG")"
-PKG_URL="$(printf '%s\n' "$API_JSON" | grep '"browser_download_url"' | grep -m1 'keenetic\.tar\.gz' | sed 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')"
-SUMS_URL="$(printf '%s\n' "$API_JSON" | grep '"browser_download_url"' | grep -m1 'SHA256SUMS\.txt' | sed 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')"
-
-if [ -z "$LATEST_TAG" ] || [ -z "$PKG_URL" ] || [ -z "$SUMS_URL" ]; then
-    echo "[ERROR] Release $LATEST_TAG is missing keenetic.tar.gz or SHA256SUMS.txt."
-    exit 1
-fi
-
-echo "[INFO] Latest release: $LATEST_TAG (normalized: $LATEST_VER)"
-if [ "$FORCE" -ne 1 ] && [ "$(ver_to_num "$LOCAL_VER")" -ge "$(ver_to_num "$LATEST_VER")" ]; then
-    echo "[OK] Already up to date ($LOCAL_VER >= $LATEST_VER). Use --force to reinstall."
+}'; then
+    echo "[OK] Already up to date or downgrade refused ($LOCAL_VER >= $NEW_VER). Use --force only deliberately."
     exit 0
 fi
 
-PKG_NAME="$(basename "$PKG_URL")"
-rm -rf "$TMP_DIR"
-mkdir -p "$TMP_DIR/stage"
-
-echo "[INFO] Downloading SHA256SUMS.txt and $PKG_NAME (service remains running)..."
-curl -fsSL ${AUTH_HEADER:+-H "$AUTH_HEADER"} -H "User-Agent: nr-break-keenetic-updater" "$SUMS_URL" -o "$TMP_DIR/SHA256SUMS.txt"
-curl -fsSL ${AUTH_HEADER:+-H "$AUTH_HEADER"} -H "User-Agent: nr-break-keenetic-updater" "$PKG_URL" -o "$TMP_DIR/$PKG_NAME"
-
-EXPECTED_HASH="$(grep "[[:space:]]\*\?${PKG_NAME}\$" "$TMP_DIR/SHA256SUMS.txt" | awk '{print tolower($1)}' | head -n 1)"
-if [ -z "$EXPECTED_HASH" ]; then
-    echo "[ERROR] No SHA-256 entry for $PKG_NAME in SHA256SUMS.txt."
-    rm -rf "$TMP_DIR"
-    exit 1
-fi
-
-ACTUAL_HASH="$(sha256sum "$TMP_DIR/$PKG_NAME" | awk '{print tolower($1)}')"
-if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
-    echo "[ERROR] SHA-256 mismatch for $PKG_NAME! Expected $EXPECTED_HASH, got $ACTUAL_HASH."
-    rm -rf "$TMP_DIR"
-    exit 1
-fi
-echo "[OK] SHA-256 verified: $ACTUAL_HASH"
-
-tar -xzf "$TMP_DIR/$PKG_NAME" -C "$TMP_DIR/stage"
-if [ ! -f "$TMP_DIR/stage/keenetic/install.sh" ] || [ ! -f "$TMP_DIR/stage/VERSION" ]; then
-    echo "[ERROR] Staged Keenetic package is incomplete."
-    rm -rf "$TMP_DIR"
-    exit 1
-fi
-
-# Backup current installation for transactional rollback
-rm -rf "$BACKUP_DIR"
+BACKUP="$TMP_DIR/backup"
+mkdir "$BACKUP"
+HAD_INSTALL=0
+HAD_INIT=0
+HAD_HOOK=0
+WAS_RUNNING=0
 if [ -d "$INSTALL_DIR" ]; then
-    mkdir -p "$BACKUP_DIR"
-    cp -a "$INSTALL_DIR" "$BACKUP_DIR/dpi-bypass"
+    cp -a "$INSTALL_DIR" "$BACKUP/dpi-bypass"
+    HAD_INSTALL=1
 fi
-
+if [ -f "$INIT_SCRIPT" ]; then
+    cp -a "$INIT_SCRIPT" "$BACKUP/init"
+    HAD_INIT=1
+    if "$INIT_SCRIPT" status >/dev/null 2>&1; then WAS_RUNNING=1; fi
+fi
+if [ -f "$NDM_HOOK" ]; then
+    cp -a "$NDM_HOOK" "$BACKUP/hook"
+    HAD_HOOK=1
+fi
+# Retain the recovery directory until all mutations have succeeded.
+PRESERVE=1
 rollback() {
-    echo "[WARN] Update failed; restoring previous Keenetic installation..."
-    if [ -d "$BACKUP_DIR/dpi-bypass" ]; then
-        rm -rf "$INSTALL_DIR"
-        cp -a "$BACKUP_DIR/dpi-bypass" "$INSTALL_DIR"
-        if [ -x "$INIT_SCRIPT" ]; then
-            "$INIT_SCRIPT" restart || true
-        fi
-    fi
-    rm -rf "$TMP_DIR" "$BACKUP_DIR"
+    echo "[WARN] Update failed; restoring previous files and service state." >&2
+    ok=1
+    if [ -x "$INIT_SCRIPT" ]; then "$INIT_SCRIPT" stop || ok=0; fi
+    rm -rf "$INSTALL_DIR" || ok=0
+    if [ "$HAD_INSTALL" -eq 1 ]; then cp -a "$BACKUP/dpi-bypass" "$INSTALL_DIR" || ok=0; fi
+    if [ "$HAD_INIT" -eq 1 ]; then cp -a "$BACKUP/init" "$INIT_SCRIPT" || ok=0; else rm -f "$INIT_SCRIPT" || ok=0; fi
+    if [ "$HAD_HOOK" -eq 1 ]; then cp -a "$BACKUP/hook" "$NDM_HOOK" || ok=0; else rm -f "$NDM_HOOK" || ok=0; fi
+    if [ "$WAS_RUNNING" -eq 1 ] && [ -x "$INIT_SCRIPT" ]; then "$INIT_SCRIPT" start || ok=0; fi
+    if [ "$ok" -eq 1 ]; then PRESERVE=0; else echo "[ERROR] Rollback incomplete; keep the backup." >&2; fi
 }
 
-chmod +x "$TMP_DIR"/stage/keenetic/*.sh
-if ! "$TMP_DIR/stage/keenetic/install.sh"; then
+if [ "$WAS_RUNNING" -eq 1 ] && ! "$INIT_SCRIPT" stop; then
+    echo "[ERROR] Could not stop previous service; no installation attempted." >&2
+    exit 1
+fi
+if ! chmod +x "$STAGE"/keenetic/*.sh || ! "$STAGE/keenetic/install.sh"; then
     rollback
     exit 1
 fi
-
-# Restore all user-owned lists from backup if present
-for uf in domains-auto.txt user-bypass.txt user-exclude.txt; do
-    if [ -f "$BACKUP_DIR/dpi-bypass/lists/$uf" ]; then
-        cp -f "$BACKUP_DIR/dpi-bypass/lists/$uf" "$INSTALL_DIR/lists/$uf"
+for user_file in domains-auto.txt user-bypass.txt user-exclude.txt; do
+    if [ -f "$BACKUP/dpi-bypass/lists/$user_file" ]; then
+        if ! cp -f "$BACKUP/dpi-bypass/lists/$user_file" "$INSTALL_DIR/lists/$user_file"; then
+            rollback
+            exit 1
+        fi
     fi
 done
-
-rm -rf "$TMP_DIR" "$BACKUP_DIR"
-echo "[OK] Keenetic updated cleanly to $LATEST_TAG"
+if [ "$WAS_RUNNING" -eq 0 ] && [ "$HAD_INIT" -eq 1 ]; then
+    if ! "$INIT_SCRIPT" stop; then rollback; exit 1; fi
+fi
+PRESERVE=0
+echo "[OK] Keenetic updated to $NEW_VER"

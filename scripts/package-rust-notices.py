@@ -7,6 +7,8 @@ import pathlib
 import re
 import tarfile
 import tomllib
+import urllib.error
+import urllib.request
 import zipfile
 
 
@@ -25,6 +27,44 @@ def crate_path(package):
     if root.parent.parent.name != "src":
         raise ValueError(f"Unexpected Cargo registry path: {root}")
     return root.parent.parent.parent / "cache" / root.parent.name / (root.name + ".crate")
+
+
+# Only these manually reviewed upstream repositories may be queried for supplemental
+# notices when the published crate contains no conventional license file.
+UPSTREAM = {
+    "https://github.com/dropbox/rust-alloc-no-stdlib": "dropbox/rust-alloc-no-stdlib",
+    "https://github.com/servo/stylo": "servo/stylo",
+    "https://github.com/wravery/webview2-rs": "wravery/webview2-rs",
+}
+
+
+def supplement_notice(package, vcs, prefix, notices):
+    repo = UPSTREAM.get((package.get("repository") or "").rstrip("/"))
+    commit = (vcs or {}).get("git", {}).get("sha1", "")
+    if not repo or not re.fullmatch(r"[a-fA-F0-9]{40}", commit) or (vcs or {}).get("git", {}).get("dirty"):
+        return []
+    subdir = pathlib.PurePosixPath((vcs or {}).get("path_in_vcs", ""))
+    paths = [pathlib.PurePosixPath(".")]
+    if subdir.parts and not subdir.is_absolute() and ".." not in subdir.parts:
+        paths.insert(0, subdir)
+    found = []
+    for path in paths:
+        for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT", "COPYING"):
+            rel = (path / name).as_posix()
+            url = f"https://raw.githubusercontent.com/{repo}/{commit}/{rel}"
+            try:
+                with urllib.request.urlopen(url, timeout=12) as response:
+                    data = response.read(512 * 1024 + 1)
+                if not data or len(data) > 512 * 1024:
+                    continue
+            except (OSError, urllib.error.URLError):
+                continue
+            add_bytes(notices, f"upstream/{prefix}/{rel}", data)
+            found.append(dict(url=url, sha256=hashlib.sha256(data).hexdigest()))
+            break
+        if found:
+            break
+    return found
 
 
 def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
@@ -60,6 +100,7 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
                 license_file = declared.as_posix()
             entries = []
             fallback = []
+            vcs = None
             with tarfile.open(archive, "r:gz") as tar:
                 for member in tar:
                     path = pathlib.PurePosixPath(member.name)
@@ -72,26 +113,32 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
                         stream = tar.extractfile(member)
                         add_bytes(notices, f"crates/{prefix}/{relative}", stream.read())
                         entries.append(relative)
-                    elif len(path.parts) == 2 and (path.name.lower().startswith("readme") or path.name == "Cargo.toml"):
+                    elif len(path.parts) == 2 and (path.name.lower().startswith("readme") or path.name in ("Cargo.toml", ".cargo_vcs_info.json")):
                         stream = tar.extractfile(member)
-                        fallback.append((relative, stream.read()))
+                        data = stream.read()
+                        fallback.append((relative, data))
+                        if path.name == '.cargo_vcs_info.json':
+                            vcs = json.loads(data)
+            supplemental = []
             if not entries:
                 missing.append(prefix)
                 for relative, data in fallback:
                     add_bytes(notices, f"crates/{prefix}/{relative}", data)
+                if p["id"] in windows_ids:
+                    supplemental = supplement_notice(p, vcs, prefix, notices)
             expression = p.get("license")
-            if not expression or RECIPROCAL.search(expression):
+            if not expression or RECIPROCAL.search(expression) or (not entries and p['id'] in windows_ids):
                 add_bytes(sources, f"crates/{prefix}.crate", raw)
                 source_names.append(prefix)
             rows.append(dict(name=name, version=version, source=p["source"], checksum=checksum, license=expression,
                              windows_resolved=p["id"] in windows_ids, license_file=license_file,
-                             notices=sorted(entries), fallback_metadata_only=not bool(entries)))
+                             notices=sorted(entries), fallback_metadata_only=not bool(entries), supplemental_notices=supplemental))
         index = json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
         add_bytes(notices, "INDEX.json", index.encode())
         add_bytes(sources, "INDEX.json", index.encode())
         add_bytes(sources, "README.txt", ("Unmodified Cargo registry archives. SHA-256 values are in INDEX.json. "
                   "A .crate is a gzip-compressed tar archive. Includes potentially reciprocal or missing license declarations, "
-                  "even when not in the Windows resolve graph. Alternative license expressions are not a copyleft finding.\n").encode())
+                  "even when not in the Windows resolve graph, plus Windows graph entries missing conventional notice files. Alternative license expressions are not a copyleft finding.\n").encode())
     summary = [
         "# Rust dependency notices", "",
         "The ZIP contains unmodified upstream notice files from Cargo registry archives verified against Cargo.lock.",
@@ -100,9 +147,10 @@ def collect_notices(all_meta, windows_meta, lock_path, output, source_output):
         "Sources for packages flagged for manual review are published as RUST-RECIPROCAL-SOURCES.zip alongside the same versioned release.",
         "See https://github.com/NasaRekkim/NR-BREAK/releases for release assets. This is evidence, not legal certification.", "",
         f"Packages checked: {len(rows)}; Windows-resolved: {sum(p['windows_resolved'] for p in rows)}.",
-        f"Source archives retained: {len(source_names)}.", "",
+        f"Source archives retained: {len(source_names)}.",
+        f"Windows entries missing conventional notices: {sum(p['windows_resolved'] and p['fallback_metadata_only'] for p in rows)}; supplemental upstream notice references: {sum(bool(p['supplemental_notices']) for p in rows)}.", "",
         "## Packages without conventionally named notice files", "",
-        "The index marks these entries and includes root README/Cargo.toml where available. Review embedded source headers and upstream notices.",
+        "The index marks these entries and includes root README/Cargo.toml/VCS metadata where available. For missing Windows entries, original registry source is also included. Supplemental upstream notice files pinned to the crate VCS commit are marked separately; confirm applicability.",
         *(f"- {name}" for name in missing),
         "", "## Source archives retained", "", *(f"- {name}" for name in source_names), ""
     ]

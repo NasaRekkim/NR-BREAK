@@ -12,7 +12,9 @@
 - Update zbus and zvariant to address four RustSec advisories.
 - Include checksum-verified upstream Rust notices in Windows packages and original source archives for flagged license expressions alongside releases.
 - Revalidate the retained Tor archive and replace stale cached binaries on each cold start; no automatic external-IP lookup on startup.
-- Collect official Tor component documents for redistribution review and add offline cache regression tests.
+- Collect official Tor component documents for redistribution review and add offline cache regression tests; stop automatic use of the legacy third-party mirror.
+- Require independently verified local Keenetic update archives with explicit trusted digests, add non-mutating verification, and preserve init/hook backup for rollback.
+- Do not guess missing WAN interfaces; check process identity before stopping it and require successful firewall setup.
 
 All notable changes to **NR-BREAK** are documented in this file.
 

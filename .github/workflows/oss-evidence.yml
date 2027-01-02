@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Verify the upstream signed archive and mirrored bytes
+      - name: Verify the upstream signed archive and component documents
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -73,14 +73,16 @@ jobs:
           curl --fail --location --retry 3 --max-time 60 "$upstream/$name.asc" -o "$RUNNER_TEMP/$name.asc"
           gpgv --keyring "$RUNNER_TEMP/tor-signing.gpg" "$RUNNER_TEMP/$name.asc" "$RUNNER_TEMP/$name" 2>&1 | tee evidence/signature.txt
           echo "$expected  $RUNNER_TEMP/$name" | sha256sum --check
-          gh release download tor-bundle --repo "$GITHUB_REPOSITORY" --pattern "$name" --output "$RUNNER_TEMP/mirror.tar.gz"
-          echo "$expected  $RUNNER_TEMP/mirror.tar.gz" | sha256sum --check
-          cmp "$RUNNER_TEMP/$name" "$RUNNER_TEMP/mirror.tar.gz"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            gh release download tor-bundle --repo "$GITHUB_REPOSITORY" --pattern "$name" --output "$RUNNER_TEMP/mirror.tar.gz"
+            echo "$expected  $RUNNER_TEMP/mirror.tar.gz" | sha256sum --check
+            cmp "$RUNNER_TEMP/$name" "$RUNNER_TEMP/mirror.tar.gz"
+            echo "Manual legacy mirror comparison creates one technical asset download, not a user." >> "$GITHUB_STEP_SUMMARY"
+          fi
           printf '%s  %s\n' "$expected" "$name" > evidence/SHA256SUMS
           tar -tzf "$RUNNER_TEMP/$name" > evidence/archive-members.txt
           grep -Ei 'license|licence|copyright|notice|copying' evidence/archive-members.txt > evidence/notice-paths.txt || true
-          echo "Official signature, pinned SHA-256 and mirror byte comparison passed. Archive was not executed." >> "$GITHUB_STEP_SUMMARY"
-          echo "Mirror verification creates one technical asset download, not a user." >> "$GITHUB_STEP_SUMMARY"
+          echo "Official signature and pinned SHA-256 passed. Archive was not executed." >> "$GITHUB_STEP_SUMMARY"
           mkdir evidence/upstream-docs
           for member in conjure libevent lyrebird openssl tor zlib; do
             tar -xOzf "$RUNNER_TEMP/$name" "docs/$member.txt" > "evidence/upstream-docs/$member.txt"
