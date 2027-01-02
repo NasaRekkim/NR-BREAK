@@ -115,6 +115,11 @@ function Stop-NrWinDivertIfUnused {
 function Stop-NrDpi {
     param([string]$OwnerRoot, [switch]$DisableAutostart, [switch]$Delete)
     $svc = Get-Service -Name 'win-dpi-bypass' -ErrorAction SilentlyContinue
+    $owned = @(Get-NrOwnProcesses -OwnerRoot $OwnerRoot -Names @('winws2'))
+    if (-not $svc -and $owned.Count -eq 0) {
+        # Clean install / previously removed service: no basis to touch a shared driver.
+        return
+    }
     if ($svc) {
         if ($DisableAutostart) {
             & sc.exe config win-dpi-bypass start= demand 2>&1 | Out-Null
