@@ -259,10 +259,11 @@ try {
     $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File | Sort-Object FullName
     foreach ($file in $StagedFiles) {
         $rel = $file.FullName.Substring($StageDir.Length).TrimStart('\', '/')
+        $relNorm = $rel.Replace('/', '\')
         # Never overwrite preserved user files if they already exist locally
         $isPreserved = $false
         foreach ($pr in $PreserveRelPaths) {
-            if ($rel -ieq $pr) { $isPreserved = $true; break }
+            if ($relNorm -ieq $pr) { $isPreserved = $true; break }
         }
         $dst = Join-Path $Root $rel
         if ($isPreserved -and (Test-Path $dst)) {

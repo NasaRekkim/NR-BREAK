@@ -95,9 +95,15 @@ function Enable-WindowsDoH {
                 @{ Ip = "1.1.1.1"; Template = "https://cloudflare-dns.com/dns-query" }
             )
             foreach ($d in $dohList) {
-                try {
-                    Add-DnsClientDohServerAddress -ServerAddress $d.Ip -DohTemplate $d.Template -AllowFallbackToUdp $true -AutoUpgrade $true -ErrorAction SilentlyContinue | Out-Null
-                } catch {}
+                $existing = Get-DnsClientDohServerAddress -ServerAddress $d.Ip -ErrorAction SilentlyContinue
+                if ($existing) {
+                    if (-not (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) {
+                        throw "Cannot update existing DoH entry for $($d.Ip): Set-DnsClientDohServerAddress unavailable."
+                    }
+                    Set-DnsClientDohServerAddress -ServerAddress $d.Ip -DohTemplate $d.Template -AllowFallbackToUdp $true -AutoUpgrade $true -ErrorAction Stop | Out-Null
+                } else {
+                    Add-DnsClientDohServerAddress -ServerAddress $d.Ip -DohTemplate $d.Template -AllowFallbackToUdp $true -AutoUpgrade $true -ErrorAction Stop | Out-Null
+                }
             }
             Write-Host "[OK] DNS + DoH (auto-upgrade с fallback) включены на интерфейсе '$ifaceName'." -ForegroundColor Green
         } else {

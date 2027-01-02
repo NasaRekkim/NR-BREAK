@@ -2,6 +2,10 @@
 
 ## v2.1.0 (unreleased)
 
+- Integrate maintainer local profile and game-domain changes for Hunt CryCloud TCP 61088; live gameplay retest pending.
+- Ignore the idle Amnezia daemon in conflict detection; distinguish active tunnel services/adapters and require explicit consent before stopping running services. DoH configuration remains opt-in and updates existing entries with error reporting.
+- Add Crytek HTTP reachability to the benchmark and normalize updater paths before user-file preservation checks; exercise local updater fixtures on Windows and Linux.
+
 - Add a hash-verified offline Tor bundle import path and include `lencr.org` in the managed domain list to address reported certificate revocation endpoint resets; retain normal TLS validation.
 
 - Require a trusted user-supplied Spotify proxy; remove public proxy discovery.

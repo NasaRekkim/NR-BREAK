@@ -9,7 +9,7 @@ pub const CONFLICT_SERVICES: &[&str] = &[
     "zapret",
     "GoodByeDPI",
     "ByeDPI",
-    "AmneziaVPN-service",
+    "Amnezia VPN (tunnel)",
     "AmneziaVPNSplitTunnel",
     "HappService",
 ];

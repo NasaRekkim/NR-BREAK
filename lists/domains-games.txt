@@ -57,7 +57,6 @@ pvp.net
 riotcdn.net
 faceit.com
 easyanticheat.net
-battleye.com
 origin.com
 ea.com
 electronicarts.com
@@ -79,7 +78,11 @@ steam-chat.com
 valvesoftware.com
 teamspeak.com
 
-# --- Hunt: Showdown & CryCloud / EAC ---
+# --- Hunt: Showdown & CryCloud / EAC / Nakama ---
 huntshowdown.com
 crytek.com
 easy.ac
+epicgames.dev
+nakamacloud.io
+anybrain.gg
+gcdn.co

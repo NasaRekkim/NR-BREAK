@@ -27,6 +27,7 @@ function New-MockInstall {
     Set-Content -Path (Join-Path $Dir "lists\user-bypass.txt") -Value "my-custom-bypass.example"
     Set-Content -Path (Join-Path $Dir "lists\user-exclude.txt") -Value "my-private-exclude.example"
     Set-Content -Path (Join-Path $Dir "lists\domains-auto.txt") -Value "auto.example"
+    Set-Content -Path (Join-Path $Dir "logs-export.path") -Value "sentinel-export-path"
 }
 
 function New-MockPackage {
@@ -40,6 +41,8 @@ function New-MockPackage {
     }
     Set-Content -Path (Join-Path $PkgDir "lists\user-bypass.txt") -Value "# default template should NOT overwrite user file"
     Set-Content -Path (Join-Path $PkgDir "lists\user-exclude.txt") -Value "# default template should NOT overwrite user file"
+    Set-Content -Path (Join-Path $PkgDir "lists\domains-auto.txt") -Value "# default template should NOT overwrite learned domains"
+    Set-Content -Path (Join-Path $PkgDir "logs-export.path") -Value "package-default-path"
     if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
     Compress-Archive -Path (Join-Path $PkgDir "*") -DestinationPath $ZipPath -Force
     $hash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -90,6 +93,7 @@ try {
     Assert-Eq (Get-Content (Join-Path $inst4 "lists\user-bypass.txt") -Raw).Trim() "my-custom-bypass.example" "Preserved lists/user-bypass.txt"
     Assert-Eq (Get-Content (Join-Path $inst4 "lists\user-exclude.txt") -Raw).Trim() "my-private-exclude.example" "Preserved lists/user-exclude.txt"
     Assert-Eq (Get-Content (Join-Path $inst4 "lists\domains-auto.txt") -Raw).Trim() "auto.example" "Preserved lists/domains-auto.txt"
+    Assert-Eq (Get-Content (Join-Path $inst4 "logs-export.path") -Raw).Trim() "sentinel-export-path" "Preserved logs-export.path"
 
     # --- Test 5: Incomplete staging archive rejected before modifying install ---
     $inst5 = Join-Path $TestRoot "inst5"

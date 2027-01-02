@@ -77,7 +77,12 @@ pub fn find_running_conflicts() -> Vec<String> {
         .collect::<Vec<_>>()
         .join(",");
     let ps = format!(
-        "Get-Service -Name {} -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Running' }} | ForEach-Object {{ $_.Name }}",
+        "$hits = @(); \
+$hits += Get-Service -Name {},'AmneziaWG*' -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Running' }} | ForEach-Object {{ $_.Name }}; \
+$hits += Get-Service -DisplayName 'Amnezia VPN (tunnel)' -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Running' }} | ForEach-Object {{ $_.Name }}; \
+$upVpn = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Up' -and ($_.Name -like '*Amnezia*' -or $_.InterfaceDescription -like '*Amnezia*') }}; \
+if ($upVpn -and -not ($hits -match 'Amnezia')) {{ $hits += 'AmneziaVPN (active tunnel)' }}; \
+$hits | Select-Object -Unique",
         joined
     );
     let out = Command::new("powershell.exe")
@@ -137,7 +142,7 @@ pub fn start_dpi_service(
         .output()
         .map_err(|e| e.to_string())?;
 
-    if query_service_info().state == ServiceState::Running {
+    if out.status.success() && query_service_info().state == ServiceState::Running {
         Ok(true)
     } else {
         let err = String::from_utf8_lossy(&out.stderr);

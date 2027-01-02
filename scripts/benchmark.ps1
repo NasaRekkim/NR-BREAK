@@ -30,6 +30,7 @@ $Targets = @(
     @{ Name = "Twitch"; Url = "https://www.twitch.tv"; Expect = "200|301|302" },
     @{ Name = "Steam"; Url = "https://steamcommunity.com"; Expect = "200|301|302" },
     @{ Name = "Hunt Web"; Url = "https://www.huntshowdown.com"; Expect = "200|301|302" },
+    @{ Name = "Crytek Web"; Url = "https://www.crytek.com"; Expect = "200|301|302" },
     @{ Name = "HuggingFace"; Url = "https://huggingface.co"; Expect = "200|301|302" },
     @{ Name = "X"; Url = "https://x.com"; Expect = "200|301|302" },
     @{ Name = "Rutracker"; Url = "https://rutracker.org"; Expect = "200|301|302" },

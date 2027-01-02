@@ -62,6 +62,10 @@ jobs:
       - name: Test Keenetic local package verification (no device operations)
         run: sh tests/test-keenetic-offline.sh
 
+      - name: Test local updater on Linux (no service operations)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-updater.ps1
+
       - name: Check profile template
         run: |
           test -s config/profile.args
