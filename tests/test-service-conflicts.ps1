@@ -1,4 +1,8 @@
 $ErrorActionPreference = 'Stop'
+# The mocked Get-Service/Stop-Service do not load the service assembly on Windows PowerShell 5.1.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    Add-Type -AssemblyName System.ServiceProcess
+}
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/service-conflicts.ps1')
 
 function Assert-True($condition, [string]$message) {
@@ -28,22 +32,24 @@ Assert-True ($driver.Count -eq 1 -and $driver[0].Kind -eq 'Manual') 'Kernel driv
 
 # All following stop and wait operations are mocked; no real service or network is changed.
 $script:stopCalls = 0
-$script:waitCalls = 0
 function Stop-Service {
     param($InputObject, [switch]$NoWait, $ErrorAction)
     if (-not $NoWait) { throw 'Stop-Service did not receive -NoWait' }
     $script:stopCalls++
 }
 $ordinary = New-TestService 'zapret' 'Win32OwnProcess'
+$ordinary | Add-Member -NotePropertyName WaitCalls -NotePropertyValue 0
 $ordinary | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value {
     param($status, $timeout)
     if ([string]$status -ne 'Stopped' -or $timeout.TotalSeconds -ne 10) { throw 'Unexpected stop deadline' }
-    $script:waitCalls++
+    $this.WaitCalls++
     throw [TimeoutException]::new('fixture timeout')
 }
-$timeout = $false
-try { Stop-NrConflictService -Service $ordinary } catch { $timeout = $_.Exception.Message -like '*within 10 seconds*' }
-Assert-True ($timeout -and $script:stopCalls -eq 1 -and $script:waitCalls -eq 1) 'Timeout not handled'
+$timeoutMessage = ''
+try { Stop-NrConflictService -Service $ordinary } catch { $timeoutMessage = $_.Exception.Message }
+Assert-True ($script:stopCalls -eq 1) "Stop call count: $script:stopCalls; error: $timeoutMessage"
+Assert-True ($ordinary.WaitCalls -eq 1) "Wait call count: $($ordinary.WaitCalls); error: $timeoutMessage"
+Assert-True ($timeoutMessage -like '*within 10 seconds*') "Timeout not handled: $timeoutMessage"
 $refused = $false
 try { Stop-NrConflictService -Service $idle[1] } catch { $refused = $true }
 Assert-True ($refused -and $script:stopCalls -eq 1) 'Kernel driver stop attempted'
