@@ -23,6 +23,11 @@ case "$ARCH" in
         ;;
 esac
 
+if ! command -v readlink >/dev/null 2>&1 || ! readlink -f "$BIN_SRC" >/dev/null 2>&1; then
+    echo "[ERROR] Canonical path resolution is required for safe process management." >&2
+    exit 1
+fi
+
 if [ ! -f "$BIN_SRC" ]; then
     echo "[ERROR] Binary not found: $BIN_SRC"
     exit 1
@@ -104,7 +109,9 @@ is_own_running() {
     if [ -f "\$PID_FILE" ]; then
         pid="\$(cat "\$PID_FILE" 2>/dev/null)"
         case "\$pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
-        if kill -0 "\$pid" 2>/dev/null && [ "\$(readlink "/proc/\$pid/exe" 2>/dev/null)" = "\$(readlink -f "\$NFQWS2" 2>/dev/null)" ]; then
+        expected="\$(readlink -f "\$NFQWS2" 2>/dev/null)" || return 1
+        actual="\$(readlink "/proc/\$pid/exe" 2>/dev/null)" || return 1
+        if [ -n "\$expected" ] && [ "\$actual" = "\$expected" ] && kill -0 "\$pid" 2>/dev/null; then
             return 0
         fi
     fi
