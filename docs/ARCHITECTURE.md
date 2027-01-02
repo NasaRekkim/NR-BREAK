@@ -36,7 +36,7 @@ NR-BREAK v2 separates the **control plane** (configuration, lifecycle, integrity
 | :--- | :--- | :--- |
 | **Stable** | DPI bypass (`winws2`/`nfqws2`), verified updaters (`SHA256SUMS.txt` + rollback), user lists (`user-bypass.txt` / `user-exclude.txt`), privacy-aware diagnostics | Covered by CI (`cargo test --locked`, `tests/test-updater.ps1`, `--dry-run`, binary SHA-256 verification). |
 | **Optional** | Tor + Snowflake gateway (`127.0.0.1:9050`) | Off by default; downloads `Tor Expert Bundle 16.0.4` on demand with SHA-256 verification and shared `config/torrc.template`. |
-| **Experimental** | Spotify SOCKS5 helper (`scripts/spotify-proxy.ps1`) | Off by default; prefers user-supplied trusted proxy (`-CustomProxy`), backs up and restores original `prefs` on `-Disable`. |
+| **Experimental** | Spotify SOCKS5 helper (`scripts/spotify-proxy.ps1`) | Off by default; requires user-supplied trusted proxy (`-CustomProxy`), backs up and restores original `prefs` on `-Disable`. |
 
 ## Platform Support Matrix
 

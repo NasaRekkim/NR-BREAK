@@ -7,6 +7,9 @@ on:
       - 'feat/**'
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-meta:
     runs-on: ubuntu-latest
@@ -43,12 +46,25 @@ jobs:
             echo "OK $bin ($actual)"
           done
 
+      - name: Generate dependency SBOM and verify exact binary notices
+        run: python3 scripts/generate-sbom.py --output /tmp/SBOM.spdx.json
+
+      - name: Test license packaging integrity
+        run: python3 -m unittest discover -s tests -p test_rust_notices.py
+
       - name: Shell and JS syntax checks
         run: |
           for f in keenetic/*.sh; do
             sh -n "$f"
           done
           node --check app/ui/app.js
+
+      - name: Test Keenetic local package verification (no device operations)
+        run: sh tests/test-keenetic-offline.sh
+
+      - name: Test local updater on Linux (no service operations)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-updater.ps1
 
       - name: Check profile template
         run: |
@@ -57,6 +73,38 @@ jobs:
           grep -q '{{ROOT}}/lists/user-bypass.txt' config/profile.args
           grep -q '{{ROOT}}/lists/user-exclude.txt' config/profile.args
           grep -q '{{SNOWFLAKE_EXE}}' config/torrc.template
+
+
+  cygwin-origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compare bundled DLL with upstream mirror package
+        shell: bash
+        run: python3 scripts/verify-cygwin-source.py --output origin-evidence
+      - name: Preserve provenance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cygwin-origin-evidence
+          path: origin-evidence/
+          if-no-files-found: warn
+
+  upstream-engine-origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compare bundled engines against declared upstream releases
+        run: python3 scripts/verify-engine-origin.py --output engine-origin-evidence
+      - name: Preserve engine origin evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine-origin-evidence
+          path: engine-origin-evidence/engine-comparison.txt
+          if-no-files-found: warn
 
   windows-verify:
     runs-on: windows-latest
@@ -88,11 +136,98 @@ jobs:
             }
           }
 
+      - name: Test canonical Windows process ownership on short and junction paths
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-process-identity.ps1
+
+      - name: Test service conflict classification and bounded stop (mocked)
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tests/test-service-conflicts.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/test-service-conflicts.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run updater unit tests
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests/test-updater.ps1
+
+      - name: Test verified Tor cache preparation (no process start)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-gateway-cache.ps1
+
+      - name: Test trusted proxy configuration and restore
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/test-spotify-proxy.ps1
 
       - name: Validate winws2 profile (--dry-run)
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-service.ps1 -ConfOnly
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '20'
+
+      - name: Package exact upstream Rust notices and review sources
+        shell: pwsh
+        run: |
+          cargo metadata --manifest-path app/src-tauri/Cargo.toml --locked --format-version 1 > "$env:RUNNER_TEMP/cargo-all.json"
+          cargo metadata --manifest-path app/src-tauri/Cargo.toml --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc > "$env:RUNNER_TEMP/cargo-windows.json"
+          python scripts/package-rust-notices.py --all "$env:RUNNER_TEMP/cargo-all.json" --windows "$env:RUNNER_TEMP/cargo-windows.json" --lock app/src-tauri/Cargo.lock --output LICENSES/generated-rust --sources "$env:RUNNER_TEMP/RUST-RECIPROCAL-SOURCES.zip"
+
+      - name: Build Windows installer for review (no publication)
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run tauri -- build --bundles nsis
+
+
+      - name: Exercise NSIS install, reinstall, and uninstall in hosted Windows VM
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'Installer lifecycle tests must run only on a disposable GitHub-hosted runner.'
+          }
+          $installDir = Join-Path $env:SystemDrive "NR-BREAK-CI-$env:GITHUB_RUN_ID"
+          $installer = @(Get-ChildItem 'app/src-tauri/target/release/bundle/nsis/*.exe')
+          if ($installer.Count -ne 1) { throw "Expected one NSIS installer, found $($installer.Count)" }
+          if (Test-Path $installDir) { throw "Refusing to overwrite an existing directory: $installDir" }
+          function Invoke-CheckedProcess {
+            param([string]$File, [string[]]$Arguments)
+            $proc = Start-Process -FilePath $File -ArgumentList $Arguments -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "$File returned exit code $($proc.ExitCode)" }
+          }
+          $uninstaller = Join-Path $installDir 'uninstall.exe'
+          try {
+            Invoke-CheckedProcess $installer[0].FullName @('/S', "/D=$installDir")
+            foreach ($file in @('nr-break.exe','VERSION','LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/README.md','LICENSES/MPL-2.0.txt','LICENSES/Microsoft-WebView2-SDK-LICENSE.txt','LICENSES/WebView2-SDK-origin.json','LICENSES/generated-rust/RUST-DEPENDENCY-NOTICES.zip','LICENSES/generated-rust/README.md','bin/win/winws2.exe','bin/win/cygwin1.dll','config/profile.args','scripts/install-service.ps1','uninstall.exe')) {
+              if (-not (Test-Path (Join-Path $installDir $file) -PathType Leaf)) { throw "Missing installed file: $file" }
+            }
+            $version = (Get-Content 'VERSION' -Raw).Trim()
+            if ((Get-Content (Join-Path $installDir 'VERSION') -Raw).Trim() -ne $version) { throw 'Installed version mismatch' }
+            $testList = Join-Path $installDir 'lists/user-bypass.txt'
+            $sentinel = 'ci-installation-preservation.invalid'
+            Set-Content -Path $testList -Value $sentinel -Encoding ASCII
+            Invoke-CheckedProcess $installer[0].FullName @('/S', "/D=$installDir")
+            if ((Get-Content $testList -Raw).Trim() -ne $sentinel) { throw 'Reinstallation did not preserve the user list' }
+            Invoke-CheckedProcess (Join-Path $PSHOME 'powershell.exe') @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $installDir 'scripts/install-service.ps1'),'-ConfOnly')
+            Invoke-CheckedProcess $uninstaller @('/S')
+            Start-Sleep -Seconds 3
+            if (Test-Path (Join-Path $installDir 'nr-break.exe')) { throw 'Application executable remains after uninstall' }
+            if (Get-Service -Name 'win-dpi-bypass' -ErrorAction SilentlyContinue) { throw 'Unexpected service remains after uninstall' }
+            Write-Host 'PASS: fresh install, installed file checks, reinstall preservation, installed configuration dry-run, uninstall'
+          } finally {
+            if (Test-Path $uninstaller) {
+              Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -ErrorAction SilentlyContinue
+            }
+          }
+
+      - name: Upload review installer
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: review-windows-installer
+          if-no-files-found: error
+          path: app/src-tauri/target/release/bundle/nsis/*.exe

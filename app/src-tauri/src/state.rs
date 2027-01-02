@@ -5,15 +5,6 @@ pub const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub const SERVICE_NAME: &str = "win-dpi-bypass";
 
-pub const CONFLICT_SERVICES: &[&str] = &[
-    "zapret",
-    "GoodByeDPI",
-    "ByeDPI",
-    "AmneziaVPN-service",
-    "AmneziaVPNSplitTunnel",
-    "HappService",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ServiceState {

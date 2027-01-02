@@ -3,7 +3,9 @@
 # ==============================================================================
 param(
     [switch]$Stop,
-    [switch]$Status
+    [switch]$Status,
+    [switch]$PrepareOnly,
+    [string]$LocalBundle
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,6 +16,8 @@ try {
 
 $Root = Split-Path -Parent $PSScriptRoot
 $TorDir = Join-Path $Root "_cache\tor"
+. (Join-Path $PSScriptRoot "gateway-cache.ps1")
+. (Join-Path $PSScriptRoot "process-identity.ps1")
 $TorExe = Join-Path $TorDir "tor\tor.exe"
 $PtDir = Join-Path $TorDir "tor\pluggable_transports"
 $LyrebirdExe = Join-Path $PtDir "lyrebird.exe"
@@ -23,7 +27,11 @@ $TorRc = Join-Path $TorDir "torrc"
 $TorLog = Join-Path $TorDir "tor.log"
 $ExpectedSha256 = "A604C095282582FB7A466A47C945715F0EA148CBE8BBFE71A070970C702DBBD9"
 
-$Existing = Get-Process -Name "tor" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $TorExe }
+if ($PSBoundParameters.ContainsKey('LocalBundle') -and (-not $PrepareOnly -or $Stop -or $Status -or [string]::IsNullOrWhiteSpace($LocalBundle))) {
+    throw 'Use -PrepareOnly -LocalBundle <official archive path> without -Stop or -Status.'
+}
+
+$Existing = Get-NrOwnProcesses -OwnerRoot $TorDir -Names @("tor")
 
 if ($Status) {
     if ($Existing) {
@@ -35,56 +43,58 @@ if ($Status) {
 }
 
 if ($Stop) {
-    foreach ($pName in @("tor", "lyrebird", "snowflake-client")) {
-        Get-Process -Name $pName -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$TorDir*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-    }
+    Stop-NrOwnProcesses -OwnerRoot $TorDir -Names @("tor","lyrebird","snowflake-client")
     Write-Host "[OK] Шлюз Tor остановлен." -ForegroundColor Green
     exit 0
 }
 
 if ($Existing) {
-    Write-Host "[OK] Шлюз уже запущен на 127.0.0.1:9050 (PID: $($Existing.Id))." -ForegroundColor Green
-    $ip = & curl.exe -s --socks5-hostname 127.0.0.1:9050 --max-time 8 https://api.ipify.org
-    if ($ip) {
-        Write-Host "[OK] Внешний IP шлюза: $ip" -ForegroundColor Cyan
+    if ($PSBoundParameters.ContainsKey('LocalBundle')) {
+        throw 'Stop the NR-BREAK gateway before importing a Tor bundle.'
     }
+    Write-Host "[OK] Шлюз уже запущен на 127.0.0.1:9050 (PID: $($Existing.Id))." -ForegroundColor Green
     exit 0
 }
 
-if (-not (Test-Path $TorExe)) {
-    Write-Host "[INFO] Первый запуск: скачивание Tor Expert Bundle 16.0.4 (~23 MB)..." -ForegroundColor Cyan
-    New-Item -ItemType Directory -Force -Path $TorDir | Out-Null
-    $Archive = Join-Path $TorDir "tor.tar.gz"
-    $Urls = @(
-        "https://github.com/NasaRekkim/NR-BREAK/releases/download/tor-bundle/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz",
-        "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
-    )
-    $Downloaded = $false
-    foreach ($Url in $Urls) {
-        Remove-Item -Force $Archive -ErrorAction SilentlyContinue
-        & curl.exe -L --retry 3 --retry-delay 1 --retry-all-errors --speed-limit 10000 --speed-time 10 --max-time 120 -o $Archive $Url
-        if ((Test-Path $Archive) -and (Get-Item $Archive).Length -gt 10000000) {
-            $actualHash = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToUpperInvariant()
-            if ($actualHash -ne $ExpectedSha256) {
-                Remove-Item -Force $Archive -ErrorAction SilentlyContinue
-                throw "Ошибка проверки SHA256 для Tor Expert Bundle (ожидался $ExpectedSha256, получен $actualHash)."
+New-Item -ItemType Directory -Force -Path $TorDir | Out-Null
+$Archive = Join-Path $TorDir "tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
+$lock = [IO.File]::Open((Join-Path $TorDir '.prepare.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+try {
+    if ($PSBoundParameters.ContainsKey('LocalBundle')) {
+        Import-NrVerifiedTorBundle -Source $LocalBundle -Archive $Archive -ExpectedSha256 $ExpectedSha256
+    }
+    if ((Test-Path -LiteralPath $Archive) -and (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $ExpectedSha256) {
+        Remove-Item -LiteralPath $Archive -Force
+        throw "Cached Tor bundle failed SHA-256 verification; retry to download it again."
+    }
+    if (-not (Test-Path -LiteralPath $Archive)) {
+        Write-Host "[INFO] Downloading verified Tor Expert Bundle 16.0.4 (~23 MB)..."
+        $Urls = @(
+            "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz",
+            "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz"
+        )
+        $tempArchive = "$Archive.download"
+        try {
+            foreach ($Url in $Urls) {
+                Remove-Item -LiteralPath $tempArchive -Force -ErrorAction SilentlyContinue
+                & curl.exe --fail -L --retry 2 --retry-delay 1 --max-time 120 -o $tempArchive $Url
+                if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tempArchive -PathType Leaf)) { continue }
+                if ((Get-FileHash -LiteralPath $tempArchive -Algorithm SHA256).Hash -ne $ExpectedSha256) {
+                    throw "Downloaded Tor bundle failed SHA-256 verification."
+                }
+                Move-Item -LiteralPath $tempArchive -Destination $Archive
+                break
             }
-            $Downloaded = $true
-            break
+        } finally {
+            Remove-Item -LiteralPath $tempArchive -Force -ErrorAction SilentlyContinue
         }
+        if (-not (Test-Path -LiteralPath $Archive)) { throw "Could not download Tor Expert Bundle using normal TLS validation. Obtain the official pinned archive on a trusted connection and run gateway.ps1 -PrepareOnly -LocalBundle <path>." }
     }
-    if (-not $Downloaded) {
-        Remove-Item -Force $Archive -ErrorAction SilentlyContinue
-        throw "Не удалось скачать или проверить Tor Expert Bundle. Проверьте интернет-соединение и повторите попытку."
-    }
-    Write-Host "[INFO] Распаковка Tor + Pluggable Transports..." -ForegroundColor Cyan
-    & tar -xzf $Archive -C $TorDir
-    Remove-Item -Force $Archive -ErrorAction SilentlyContinue
+    Install-VerifiedTorCache -Archive $Archive -Destination $TorDir -ExpectedSha256 $ExpectedSha256
+} finally {
+    $lock.Dispose()
 }
-
-if (-not (Test-Path $TorExe)) {
-    throw "Не найден $TorExe после распаковки."
-}
+if ($PrepareOnly) { exit 0 }
 
 New-Item -ItemType Directory -Force -Path $TorData | Out-Null
 $SnowflakeRel = if (Test-Path $LyrebirdExe) { "tor\pluggable_transports\lyrebird.exe" } elseif (Test-Path $SnowflakeLegacyExe) { "tor\pluggable_transports\snowflake-client.exe" } else { throw "Не найден lyrebird.exe / snowflake-client.exe" }
@@ -130,9 +140,8 @@ for ($i = 0; $i -lt 50; $i++) {
     }
 }
 
-$ip = & curl.exe -s --socks5-hostname 127.0.0.1:9050 --max-time 8 https://api.ipify.org
-if ($ip) {
-    Write-Host "[OK] Шлюз готов! Локальный SOCKS5: 127.0.0.1:9050 | Внешний IP: $ip" -ForegroundColor Green
+if ((Test-Path $TorLog) -and ((Get-Content $TorLog -Raw -ErrorAction SilentlyContinue) -match "Bootstrapped 100%")) {
+    Write-Host "[OK] Local gateway ready: 127.0.0.1:9050" -ForegroundColor Green
 } else {
-    Write-Host "[WARN] Шлюз запущен в фоне, подключение ещё завершается (127.0.0.1:9050)." -ForegroundColor Yellow
+    Write-Host "[WARN] Local gateway is still bootstrapping (127.0.0.1:9050)." -ForegroundColor Yellow
 }

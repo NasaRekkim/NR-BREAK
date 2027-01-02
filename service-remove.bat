@@ -7,9 +7,11 @@ if errorlevel 1 (
     exit /b
 )
 
-sc stop "win-dpi-bypass"
-sc delete "win-dpi-bypass"
-sc stop "WinDivert" >nul 2>&1
-sc delete "WinDivert" >nul 2>&1
-echo [INFO] Service removed.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\process-identity.ps1" -Root "%~dp0." -Action RemoveService
+if errorlevel 1 (
+    echo [ERROR] Service cleanup failed.
+    pause
+    exit /b 1
+)
+echo [INFO] Service removed; shared WinDivert may have been retained.
 pause

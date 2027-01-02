@@ -1,5 +1,34 @@
 # Changelog
 
+## v2.1.0 (unreleased)
+
+- Share conflict classification between GUI and installer; ignore idle Amnezia driver/daemon, require manual active VPN disconnect, never automatically stop kernel drivers, and use non-waiting service stop with a bounded 10-second status wait. Refuse reinstall/dry-run while own engine is active.
+
+- Verify all nine native WebView2 SDK files against Microsoft's versioned NuGet package and include the exact SDK notice and origin evidence with the distribution and source archives.
+
+- Include the pinned full MPL-2.0 license text for selectors 0.41.0 with its retained original archive; distinguish canonical text from upstream notices and record exact artifact validation evidence.
+
+- Integrate maintainer local profile and game-domain changes for Hunt CryCloud TCP 61088; live gameplay retest pending.
+- Ignore the idle Amnezia daemon in conflict detection; distinguish active tunnel services/adapters and require explicit consent before stopping running services. DoH configuration remains opt-in and updates existing entries with error reporting.
+- Add Crytek HTTP reachability to the benchmark and normalize updater paths before user-file preservation checks; exercise local updater fixtures on Windows and Linux.
+
+- Add a hash-verified offline Tor bundle import path and include `lencr.org` in the managed domain list to address reported certificate revocation endpoint resets; retain normal TLS validation.
+
+- Require a trusted user-supplied Spotify proxy; remove public proxy discovery.
+- Stop creating antivirus exclusions and make bootstrap DNS changes opt-in.
+- Add isolated proxy tests, dependency audit workflow and English maintenance documentation.
+- Document outstanding trust, privacy and privilege-separation work.
+- Require GitHub provenance for remote Windows updates and installation.
+- Bundle upstream license notices and generate a versioned SPDX dependency inventory.
+- Add Windows installer build and upload to PR CI; scope release job permissions.
+- Update zbus and zvariant to address four RustSec advisories.
+- Include checksum-verified upstream Rust notices in Windows packages and original source archives for flagged license expressions alongside releases.
+- Revalidate the retained Tor archive and replace stale cached binaries on each cold start; no automatic external-IP lookup on startup.
+- Collect official Tor component documents for redistribution review and add offline cache regression tests; stop automatic use of the legacy third-party mirror.
+- Require independently verified local Keenetic update archives with explicit trusted digests, add non-mutating verification, and preserve init/hook backup for rollback.
+- Do not guess missing WAN interfaces; check process identity before stopping it and require successful firewall setup.
+- Fix Windows 8.3/junction process ownership with normalized final paths, strict directory boundaries and conservative shared WinDivert cleanup. Add regression tests and propagate service-stop failures.
+
 All notable changes to **NR-BREAK** are documented in this file.
 
 ## [2.0.0] - 2026-12-25

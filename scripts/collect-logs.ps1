@@ -12,6 +12,7 @@ $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "process-identity.ps1")
 $LogsDir = Join-Path $Root "logs"
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -172,8 +173,7 @@ $NetReport.Add("")
 $NetReport.Add((& sc.exe query WinDivert 2>&1 | Out-String).TrimEnd())
 $NetReport.Add("")
 $NetReport.Add("=== Running Own winws2 Processes ===")
-$Procs = Get-Process -Name "winws2" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -like "$Root*" } |
+$Procs = Get-NrOwnProcesses -OwnerRoot $Root -Names @("winws2") |
     Select-Object Name, Id, StartTime, CPU, WorkingSet64
 if ($Procs) {
     $NetReport.Add(($Procs | Format-Table -AutoSize | Out-String).TrimEnd())

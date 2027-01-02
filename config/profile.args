@@ -54,7 +54,7 @@
 --payload=tls_client_hello
 --lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:repeats=4
 --new
---filter-tcp=80,443,2053,2083,2087,2096,8443
+--filter-tcp=80,443,2053,2083,2087,2096,8443,61088
 --hostlist={{ROOT}}/lists/domains-bypass.txt
 --hostlist={{ROOT}}/lists/domains-games.txt
 --hostlist={{ROOT}}/lists/user-bypass.txt
@@ -86,9 +86,3 @@
 --lua-desync=multidisorder:pos=host:strategy=4
 --lua-desync=hostfakesplit:host=www.google.com:strategy=5
 --lua-desync=http_methodeol:strategy=6
---new
---filter-tcp=61088
---out-range=-s34228
---payload=tls_client_hello
---lua-desync=fake:blob=fake_tls_google:tls_mod=rnd,dupsid:tcp_seq=-10000:ip_id=zero:repeats=6
---lua-desync=multisplit:pos=1,midsld

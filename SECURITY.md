@@ -11,3 +11,11 @@ If you discover a security issue in NR-BREAK (for example, service privilege esc
 - `scripts/gateway.ps1` verifies the SHA256 hash of `tor-expert-bundle-windows-x86_64-16.0.4.tar.gz` before extraction.
 - `scripts/collect-logs.ps1` excludes third-party Discord logs by default (opt-in via `-IncludeDiscord`) and masks local user profile paths.
 - The Windows service `win-dpi-bypass` runs as `LocalSystem` and enforces strict directory ACLs (`SYSTEM` and `Administrators` full control, `Users` read/execute only).
+
+## Trust boundaries and known limitations
+
+- SHA-256 checks detect accidental corruption but do not independently authenticate a compromised release. Remote Windows install/update verifies the artifact against the GitHub release workflow and source tag via the official authenticated GitHub CLI. A failure stops the operation before execution. Explicit local archives and Keenetic updates still require manual provenance verification before use.
+- The desktop UI currently runs elevated; separating the UI from a narrowly scoped privileged service is a planned architecture change.
+- The installer does not create antivirus exclusions. DNS changes are opt-in and applied only after installation. Review existing settings before using this option.
+- The Spotify helper requires a user-provided trusted proxy; public proxy discovery is not supported.
+- Review diagnostic exports locally before sharing. They may contain network metadata, domain names or host identifiers despite path masking.

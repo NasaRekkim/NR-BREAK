@@ -53,6 +53,21 @@ function Compare-SemVer {
     return 0
 }
 
+function Assert-ReleaseProvenance {
+    param([string]$Artifact, [string]$Tag)
+    if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+        throw "Unexpected release tag; refusing to execute an unverified artifact."
+    }
+    $Cli = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $Cli) {
+        throw "Install the official GitHub CLI (gh) and authenticate before installing or updating NR-BREAK. Artifact provenance is required."
+    }
+    & $Cli.Source attestation verify $Artifact --repo "NasaRekkim/NR-BREAK" --signer-workflow "NasaRekkim/NR-BREAK/.github/workflows/release.yml" --source-ref "refs/tags/$Tag" --deny-self-hosted-runners
+    if ($LASTEXITCODE -ne 0) {
+        throw "Release provenance verification failed; no artifact will be executed."
+    }
+}
+
 function Get-ExpectedHashFromSums {
     param([string]$SumsPath, [string]$FileName)
     if (-not (Test-Path $SumsPath)) { return $null }
@@ -75,7 +90,7 @@ Write-UpdateLog "[INFO] Local version: $LocalNorm (raw: $LocalRaw)"
 
 $CacheDir = Join-Path $Root "_cache"
 New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
-$Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$Stamp = (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [guid]::NewGuid().ToString("N").Substring(0,8)
 $StageDir = Join-Path $CacheDir "update_stage_$Stamp"
 $RollbackDir = Join-Path $CacheDir "update_rollback_$Stamp"
 
@@ -108,6 +123,7 @@ if ($LocalZip) {
 
     $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 15
     $LatestTag = $Release.tag_name
+    if ($LatestTag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release tag." }
     $RemoteNorm = Normalize-SemVer $LatestTag
     Write-UpdateLog "[INFO] Latest GitHub release: $LatestTag (normalized: $RemoteNorm)"
 
@@ -121,11 +137,9 @@ if ($LocalZip) {
         exit 0
     }
 
-    $Asset = $Release.assets | Where-Object { $_.name -like "*portable*.zip" } | Select-Object -First 1
-    if (-not $Asset) {
-        $Asset = $Release.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
-    }
-    if (-not $Asset) { throw "No portable .zip asset found in release $LatestTag." }
+    $ExpectedZipName = "NR-BREAK-$LatestTag-portable.zip"
+    $Asset = $Release.assets | Where-Object { $_.name -eq $ExpectedZipName } | Select-Object -First 1
+    if (-not $Asset) { throw "Expected portable archive not found in release $LatestTag." }
 
     $SumsAsset = $Release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
     if (-not $SumsAsset) { throw "Release $LatestTag is missing SHA256SUMS.txt; aborting unverified update." }
@@ -134,13 +148,11 @@ if ($LocalZip) {
     $ZipPath = Join-Path $CacheDir $ZipName
     $SumsPath = Join-Path $CacheDir "SHA256SUMS-$RemoteNorm.txt"
 
-    $DlHeaders = @{ "User-Agent" = "nr-break-updater/$LocalNorm"; "Accept" = "application/octet-stream" }
-    if ($Token) { $DlHeaders["Authorization"] = "Bearer $Token" }
-
+    $ReleaseBase = "https://github.com/NasaRekkim/NR-BREAK/releases/download/$LatestTag"
     Write-UpdateLog "[INFO] Downloading SHA256SUMS.txt..."
-    Invoke-WebRequest -Uri $SumsAsset.url -Headers $DlHeaders -OutFile $SumsPath -TimeoutSec 30
+    Invoke-WebRequest -Uri "$ReleaseBase/SHA256SUMS.txt" -OutFile $SumsPath -TimeoutSec 30
     Write-UpdateLog "[INFO] Downloading $ZipName..."
-    Invoke-WebRequest -Uri $Asset.url -Headers $DlHeaders -OutFile $ZipPath -TimeoutSec 120
+    Invoke-WebRequest -Uri "$ReleaseBase/$ExpectedZipName" -OutFile $ZipPath -TimeoutSec 120
 }
 
 # Verify SHA-256 of downloaded archive BEFORE touching the running service
@@ -153,6 +165,11 @@ if ($ActualHash -ne $ExpectedHash) {
     throw "SHA-256 mismatch for '$ZipName'! Expected: $ExpectedHash, Actual: $ActualHash. Aborting before stopping service."
 }
 Write-UpdateLog "[OK] Verified SHA-256 for $ZipName ($ActualHash)"
+if (-not $LocalZip) {
+    Assert-ReleaseProvenance -Artifact $ZipPath -Tag $LatestTag
+} else {
+    Write-UpdateLog "[WARN] Explicit local archive: verify its provenance independently before supplying -LocalZip."
+}
 
 # Extract and validate staging area BEFORE stopping service
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
@@ -165,6 +182,7 @@ try {
         }
     }
     $StagedVer = Normalize-SemVer (Get-Content (Join-Path $StageDir "VERSION") -Raw)
+    if ((-not $LocalZip -or $TargetVersion) -and $StagedVer -ne $RemoteNorm) { throw "Staged VERSION does not match the expected release version." }
     if (-not $Force -and (Compare-SemVer -Left $LocalNorm -Right $StagedVer) -ge 0) {
         Write-UpdateLog "[OK] Staged version ($StagedVer) is not newer than local ($LocalNorm). Skipping."
         Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
@@ -203,36 +221,56 @@ $CreatedFiles = New-Object System.Collections.Generic.List[string]
 
 function Invoke-Rollback {
     Write-UpdateLog "[WARN] Rolling back modified files to previous consistent state..."
+    $Failures = New-Object System.Collections.Generic.List[string]
     foreach ($rel in $CreatedFiles) {
-        $dst = Join-Path $Root $rel
-        Remove-Item -Force $dst -ErrorAction SilentlyContinue
+        try {
+            $dst = Join-Path $Root $rel
+            if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force -ErrorAction Stop }
+        } catch { $Failures.Add("$rel : $($_.Exception.Message)") }
     }
     foreach ($rel in $BackedUpFiles) {
-        $bak = Join-Path $RollbackDir $rel
-        $dst = Join-Path $Root $rel
-        if (Test-Path $bak) {
+        try {
+            $bak = Join-Path $RollbackDir $rel
+            $dst = Join-Path $Root $rel
+            if (-not (Test-Path -LiteralPath $bak -PathType Leaf)) { throw "Missing backup: $bak" }
             $d = Split-Path -Parent $dst
             if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
-            Copy-Item -Path $bak -Destination $dst -Force -ErrorAction SilentlyContinue
-        }
+            Copy-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction Stop
+            if ((Get-FileHash -LiteralPath $bak -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash) { throw "Restored hash mismatch" }
+        } catch { $Failures.Add("$rel : $($_.Exception.Message)") }
+    }
+    if ($Failures.Count) {
+        throw "Rollback incomplete; backups retained at '$RollbackDir'. $($Failures -join '; ')"
     }
     Write-UpdateLog "[OK] Rollback complete."
 }
 
+function Restore-RunningService {
+    if ($SkipService -or -not $WasRunning) { return }
+    $script = Join-Path $Root "scripts\install-service.ps1"
+    if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw "Service installation script is missing" }
+    & $script
+    if ($LASTEXITCODE -ne 0) { throw "Service installation script failed with exit code $LASTEXITCODE" }
+    if ((Get-Service -Name $ServiceName -ErrorAction Stop).Status -ne "Running") { throw "Service did not reach Running" }
+}
+
+$KeepBackup = $false
 try {
-    $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File
+    $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File | Sort-Object FullName
     foreach ($file in $StagedFiles) {
         $rel = $file.FullName.Substring($StageDir.Length).TrimStart('\', '/')
+        $relNorm = $rel.Replace('/', '\')
         # Never overwrite preserved user files if they already exist locally
         $isPreserved = $false
         foreach ($pr in $PreserveRelPaths) {
-            if ($rel -ieq $pr) { $isPreserved = $true; break }
+            if ($relNorm -ieq $pr) { $isPreserved = $true; break }
         }
         $dst = Join-Path $Root $rel
         if ($isPreserved -and (Test-Path $dst)) {
             continue
         }
 
+        if (Test-Path -LiteralPath $dst -PathType Container) { throw "Target path is a directory, expected a file: $rel" }
         if (Test-Path $dst) {
             try {
                 if ((Get-FileHash $file.FullName -Algorithm SHA256).Hash -eq (Get-FileHash $dst -Algorithm SHA256).Hash) {
@@ -242,7 +280,7 @@ try {
             $bakPath = Join-Path $RollbackDir $rel
             $bakDir = Split-Path -Parent $bakPath
             if (-not (Test-Path $bakDir)) { New-Item -ItemType Directory -Force -Path $bakDir | Out-Null }
-            Copy-Item -Path $dst -Destination $bakPath -Force
+            Copy-Item -LiteralPath $dst -Destination $bakPath -Force -ErrorAction Stop
             $BackedUpFiles.Add($rel)
         } else {
             $CreatedFiles.Add($rel)
@@ -250,15 +288,8 @@ try {
 
         $dstDir = Split-Path -Parent $dst
         if (-not (Test-Path $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
-        try {
-            Copy-Item -Path $file.FullName -Destination $dst -Force -ErrorAction Stop
-        } catch {
-            if ($rel -match 'WinDivert') {
-                Write-UpdateLog "[WARN] $rel is locked by kernel driver; reboot to apply driver update."
-            } else {
-                throw
-            }
-        }
+        Copy-Item -LiteralPath $file.FullName -Destination $dst -Force -ErrorAction Stop
+        if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash) { throw "Updated file hash mismatch: $rel" }
     }
 
     # Validate new configuration with --dry-run before finalizing
@@ -271,21 +302,25 @@ try {
         }
     }
 
+    Restore-RunningService
     Write-UpdateLog "[OK] Successfully updated NR-BREAK from $LocalNorm to $StagedVer"
 } catch {
-    Write-UpdateLog "[ERROR] Update failed: $($_.Exception.Message)"
-    Invoke-Rollback
-    throw
+    $OriginalError = $_
+    Write-UpdateLog "[ERROR] Update failed: $($OriginalError.Exception.Message)"
+    try {
+        if (-not $SkipService -and $WasRunning) {
+            $current = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+            if ($current -and $current.Status -ne "Stopped") { Stop-Service -Name $ServiceName -Force -ErrorAction Stop }
+        }
+        Invoke-Rollback
+        Restore-RunningService
+    } catch {
+        $KeepBackup = $true
+        Write-UpdateLog "[ERROR] Recovery failed; backup retained at '$RollbackDir': $($_.Exception.Message)"
+        throw "Update failed: $($OriginalError.Exception.Message); recovery failed: $($_.Exception.Message); backup retained at '$RollbackDir'."
+    }
+    throw $OriginalError
 } finally {
     Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $RollbackDir -ErrorAction SilentlyContinue
-    if ((-not $SkipService) -and $WasRunning) {
-        Write-UpdateLog "[INFO] Restoring service $ServiceName..."
-        $InstallScript = Join-Path $Root "scripts\install-service.ps1"
-        if (Test-Path $InstallScript) {
-            try { & $InstallScript } catch { Start-Service -Name $ServiceName -ErrorAction SilentlyContinue }
-        } else {
-            Start-Service -Name $ServiceName -ErrorAction SilentlyContinue
-        }
-    }
+    if (-not $KeepBackup) { Remove-Item -Recurse -Force $RollbackDir -ErrorAction SilentlyContinue }
 }

@@ -6,6 +6,7 @@
 # ==============================================================================
 param(
     [switch]$SkipDoH,
+    [switch]$ConfigureDoH,
     [switch]$AddDefenderExclusion,
     [switch]$NoStartService,
     [switch]$NoLaunch,
@@ -30,6 +31,7 @@ if (-not (Test-IsAdmin)) {
         Write-Host "[INFO] Запрос прав администратора (UAC)..." -ForegroundColor Cyan
         $passArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Elevated")
         if ($SkipDoH) { $passArgs += "-SkipDoH" }
+        if ($ConfigureDoH) { $passArgs += "-ConfigureDoH" }
         if ($AddDefenderExclusion) { $passArgs += "-AddDefenderExclusion" }
         if ($NoStartService) { $passArgs += "-NoStartService" }
         if ($NoLaunch) { $passArgs += "-NoLaunch" }
@@ -39,6 +41,21 @@ if (-not (Test-IsAdmin)) {
         exit 0
     } else {
         throw "Запустите PowerShell от имени администратора."
+    }
+}
+
+function Assert-ReleaseProvenance {
+    param([string]$Artifact, [string]$Tag)
+    if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+        throw "Unexpected release tag; refusing to execute an unverified artifact."
+    }
+    $Cli = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $Cli) {
+        throw "Install the official GitHub CLI (gh) and authenticate before installing or updating NR-BREAK. Artifact provenance is required."
+    }
+    & $Cli.Source attestation verify $Artifact --repo "NasaRekkim/NR-BREAK" --signer-workflow "NasaRekkim/NR-BREAK/.github/workflows/release.yml" --source-ref "refs/tags/$Tag" --deny-self-hosted-runners
+    if ($LASTEXITCODE -ne 0) {
+        throw "Release provenance verification failed; no artifact will be executed."
     }
 }
 
@@ -78,9 +95,15 @@ function Enable-WindowsDoH {
                 @{ Ip = "1.1.1.1"; Template = "https://cloudflare-dns.com/dns-query" }
             )
             foreach ($d in $dohList) {
-                try {
-                    Add-DnsClientDohServerAddress -ServerAddress $d.Ip -DohTemplate $d.Template -AllowFallbackToUdp $true -AutoUpgrade $true -ErrorAction SilentlyContinue | Out-Null
-                } catch {}
+                $existing = Get-DnsClientDohServerAddress -ServerAddress $d.Ip -ErrorAction SilentlyContinue
+                if ($existing) {
+                    if (-not (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) {
+                        throw "Cannot update existing DoH entry for $($d.Ip): Set-DnsClientDohServerAddress unavailable."
+                    }
+                    Set-DnsClientDohServerAddress -ServerAddress $d.Ip -DohTemplate $d.Template -AllowFallbackToUdp $true -AutoUpgrade $true -ErrorAction Stop | Out-Null
+                } else {
+                    Add-DnsClientDohServerAddress -ServerAddress $d.Ip -DohTemplate $d.Template -AllowFallbackToUdp $true -AutoUpgrade $true -ErrorAction Stop | Out-Null
+                }
             }
             Write-Host "[OK] DNS + DoH (auto-upgrade с fallback) включены на интерфейсе '$ifaceName'." -ForegroundColor Green
         } else {
@@ -99,19 +122,11 @@ try {
     Write-Host "  NR-BREAK - Автоматическая установка (Windows x64)" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
 
-    if (-not $SkipDoH) {
-        $doDoh = $true
-        if (-not $Silent) {
-            $ans = Read-Host "Настроить DNS/DoH (8.8.8.8 + 1.1.1.1) в Windows? [Y/n]"
-            if ($ans -match '^[nNнН]') { $doDoh = $false }
-        }
-        if ($doDoh) {
-            Enable-WindowsDoH
-        } else {
-            Write-Host "[INFO] Настройка DNS/DoH пропущена пользователем." -ForegroundColor Gray
-        }
-    } else {
-        Write-Host "[1/4] Настройка DNS/DoH пропущена (-SkipDoH)." -ForegroundColor Gray
+    # Network settings are unchanged unless explicitly requested, and only after installation.
+    $doDoh = $ConfigureDoH.IsPresent -and -not $SkipDoH.IsPresent
+    if (-not $Silent -and -not $SkipDoH -and -not $ConfigureDoH) {
+        $ans = Read-Host "Настроить DNS/DoH после установки? [y/N]"
+        $doDoh = $ans -match '^[yYдД]'
     }
 
     # Step 2: Query GitHub Releases and download verified NSIS installer
@@ -127,8 +142,10 @@ try {
     $Headers = @{ "User-Agent" = "nr-break-bootstrap-installer" }
     $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 20
     $Tag = $Release.tag_name
+    if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release tag." }
 
-    $SetupAsset = $Release.assets | Where-Object { $_.name -like "NR-BREAK_*_x64-setup.exe" } | Select-Object -First 1
+    $ExpectedSetupName = "NR-BREAK_$($Tag.Substring(1))_x64-setup.exe"
+    $SetupAsset = $Release.assets | Where-Object { $_.name -eq $ExpectedSetupName } | Select-Object -First 1
     $SumsAsset = $Release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
 
     if (-not $SetupAsset) { throw "В релизе $Tag не найден установщик NR-BREAK_*_x64-setup.exe." }
@@ -140,8 +157,9 @@ try {
     $SetupPath = Join-Path $WorkDir $SetupAsset.name
     $SumsPath = Join-Path $WorkDir "SHA256SUMS.txt"
 
-    Invoke-WebRequest -Uri $SumsAsset.browser_download_url -Headers $Headers -OutFile $SumsPath -TimeoutSec 30 -UseBasicParsing
-    Invoke-WebRequest -Uri $SetupAsset.browser_download_url -Headers $Headers -OutFile $SetupPath -TimeoutSec 120 -UseBasicParsing
+    $ReleaseBase = "https://github.com/NasaRekkim/NR-BREAK/releases/download/$Tag"
+    Invoke-WebRequest -Uri "$ReleaseBase/SHA256SUMS.txt" -Headers $Headers -OutFile $SumsPath -TimeoutSec 30 -UseBasicParsing
+    Invoke-WebRequest -Uri "$ReleaseBase/$ExpectedSetupName" -Headers $Headers -OutFile $SetupPath -TimeoutSec 120 -UseBasicParsing
 
     $Expected = Get-ExpectedSha256 -SumsPath $SumsPath -FileName $SetupAsset.name
     if (-not $Expected) {
@@ -152,21 +170,11 @@ try {
         throw "Несовпадение SHA-256 для $($SetupAsset.name)! Ожидалось: $Expected, получено: $Actual."
     }
     Write-Host "[OK] Релиз $Tag проверен по SHA-256 ($Actual)." -ForegroundColor Green
+    Assert-ReleaseProvenance -Artifact $SetupPath -Tag $Tag
 
-    # Optional opt-in Defender exclusion (only on explicit flag or user confirmation)
     $InstallDir = "C:\Program Files\NR-BREAK"
-    $addExcl = $AddDefenderExclusion.IsPresent
-    if (-not $addExcl -and -not $Silent) {
-        $ansEx = Read-Host "Добавить '$InstallDir' в исключения Windows Defender (если антивирус ругается на WinDivert)? [y/N]"
-        if ($ansEx -match '^[yYдД]') { $addExcl = $true }
-    }
-    if ($addExcl) {
-        try {
-            Add-MpPreference -ExclusionPath $InstallDir -ErrorAction Stop
-            Write-Host "[OK] Исключение Windows Defender добавлено: $InstallDir" -ForegroundColor Green
-        } catch {
-            Write-Host "[WARN] Не удалось добавить исключение Defender: $($_.Exception.Message)" -ForegroundColor Yellow
-        }
+    if ($AddDefenderExclusion) {
+        Write-Warning "Флаг -AddDefenderExclusion устарел и игнорируется. Настройки Windows Defender не изменяются."
     }
 
     # Step 3: Silent perMachine NSIS installation (preserves user-*.txt via hooks.nsh)
@@ -193,6 +201,10 @@ try {
         }
     } else {
         Write-Host "[4/4] Запуск службы пропущен (-NoStartService)." -ForegroundColor Gray
+    }
+
+    if ($doDoh -and ($NoStartService -or ($svc -and $svc.Status -eq "Running"))) {
+        Enable-WindowsDoH
     }
 
     $ExePath = Join-Path $InstallDir "nr-break.exe"

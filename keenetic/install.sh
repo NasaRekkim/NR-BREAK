@@ -23,6 +23,11 @@ case "$ARCH" in
         ;;
 esac
 
+if ! command -v readlink >/dev/null 2>&1 || ! readlink -f "$BIN_SRC" >/dev/null 2>&1; then
+    echo "[ERROR] Canonical path resolution is required for safe process management." >&2
+    exit 1
+fi
+
 if [ ! -f "$BIN_SRC" ]; then
     echo "[ERROR] Binary not found: $BIN_SRC"
     exit 1
@@ -30,10 +35,15 @@ fi
 
 WAN_IF="$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -n 1)"
 if [ -z "$WAN_IF" ]; then
-    WAN_IF="eth3"
-    echo "[WARN] Could not auto-detect WAN interface, defaulting to $WAN_IF"
+    echo "[ERROR] Could not auto-detect WAN interface; no changes made." >&2
+    exit 1
 else
+    case "$WAN_IF" in *[!A-Za-z0-9_.:-]*) echo "[ERROR] Invalid WAN interface" >&2; exit 1 ;; esac
     echo "[INFO] Detected WAN interface: $WAN_IF"
+fi
+
+if [ -x "$INIT_SCRIPT" ]; then
+    "$INIT_SCRIPT" stop || { echo "[ERROR] Existing service could not be stopped." >&2; exit 1; }
 fi
 
 mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/lua" "$INSTALL_DIR/files/fake" "$INSTALL_DIR/lists" "$INSTALL_DIR/logs"
@@ -98,10 +108,11 @@ load_modules() {
 is_own_running() {
     if [ -f "\$PID_FILE" ]; then
         pid="\$(cat "\$PID_FILE" 2>/dev/null)"
-        if [ -n "\$pid" ] && kill -0 "\$pid" 2>/dev/null; then
-            if [ ! -r "/proc/\$pid/cmdline" ] || grep -q "nfqws2" "/proc/\$pid/cmdline" 2>/dev/null; then
-                return 0
-            fi
+        case "\$pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
+        expected="\$(readlink -f "\$NFQWS2" 2>/dev/null)" || return 1
+        actual="\$(readlink "/proc/\$pid/exe" 2>/dev/null)" || return 1
+        if [ -n "\$expected" ] && [ "\$actual" = "\$expected" ] && kill -0 "\$pid" 2>/dev/null; then
+            return 0
         fi
     fi
     return 1
@@ -112,9 +123,11 @@ stop_own_process() {
         pid="\$(cat "\$PID_FILE")"
         kill "\$pid" 2>/dev/null || true
         sleep 1
-        if kill -0 "\$pid" 2>/dev/null; then
+        if is_own_running; then
             kill -9 "\$pid" 2>/dev/null || true
+            sleep 1
         fi
+        if is_own_running; then return 1; fi
     fi
     rm -f "\$PID_FILE"
 }
@@ -123,16 +136,16 @@ stop_own_process() {
 add_firewall() {
     iptables -t mangle -N DPI_BYPASS 2>/dev/null || true
     iptables -t mangle -F DPI_BYPASS 2>/dev/null || true
-    iptables -t mangle -A DPI_BYPASS -p tcp -m multiport --dports \$TCP_PORTS -m connbytes --connbytes 1:12 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass
-    iptables -t mangle -A DPI_BYPASS -p udp -m multiport --dports \$UDP_PORTS_OUT -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass
+    iptables -t mangle -A DPI_BYPASS -p tcp -m multiport --dports \$TCP_PORTS -m connbytes --connbytes 1:12 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass || return 1
+    iptables -t mangle -A DPI_BYPASS -p udp -m multiport --dports \$UDP_PORTS_OUT -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num \$QNUM --queue-bypass || return 1
 
     iptables -t mangle -N DPI_BYPASS_IN 2>/dev/null || true
     iptables -t mangle -F DPI_BYPASS_IN 2>/dev/null || true
-    iptables -t mangle -A DPI_BYPASS_IN -p tcp -m multiport --sports \$TCP_PORTS -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass
-    iptables -t mangle -A DPI_BYPASS_IN -p udp -m multiport --sports \$UDP_PORTS_IN -m connbytes --connbytes 1:4 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass
+    iptables -t mangle -A DPI_BYPASS_IN -p tcp -m multiport --sports \$TCP_PORTS -m connbytes --connbytes 1:8 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass || return 1
+    iptables -t mangle -A DPI_BYPASS_IN -p udp -m multiport --sports \$UDP_PORTS_IN -m connbytes --connbytes 1:4 --connbytes-mode packets --connbytes-dir reply -j NFQUEUE --queue-num \$QNUM --queue-bypass || return 1
 
-    iptables -t mangle -C POSTROUTING -o \$WAN_IF -j DPI_BYPASS 2>/dev/null || iptables -t mangle -A POSTROUTING -o \$WAN_IF -j DPI_BYPASS
-    iptables -t mangle -C PREROUTING -i \$WAN_IF -j DPI_BYPASS_IN 2>/dev/null || iptables -t mangle -A PREROUTING -i \$WAN_IF -j DPI_BYPASS_IN
+    iptables -t mangle -C POSTROUTING -o \$WAN_IF -j DPI_BYPASS 2>/dev/null || iptables -t mangle -A POSTROUTING -o \$WAN_IF -j DPI_BYPASS || return 1
+    iptables -t mangle -C PREROUTING -i \$WAN_IF -j DPI_BYPASS_IN 2>/dev/null || iptables -t mangle -A PREROUTING -i \$WAN_IF -j DPI_BYPASS_IN || return 1
 }
 
 del_firewall() {
@@ -147,16 +160,22 @@ del_firewall() {
 start() {
     echo "Starting NR-BREAK (nfqws2)..."
     load_modules
-    stop_own_process
+    stop_own_process || return 1
     NFQWS_ARGS=\$(tr '\n' ' ' < "$INSTALL_DIR/nfqws2.args")
-    \$NFQWS2 --daemon --qnum=\$QNUM --pidfile="\$PID_FILE" --user=nobody \$NFQWS_ARGS
-    add_firewall
+    \$NFQWS2 --daemon --qnum=\$QNUM --pidfile="\$PID_FILE" --user=nobody \$NFQWS_ARGS || return 1
+    sleep 1
+    if ! is_own_running; then echo "nfqws2 failed to start" >&2; return 1; fi
+    if ! add_firewall; then
+        del_firewall
+        stop_own_process
+        return 1
+    fi
 }
 
 stop() {
     echo "Stopping NR-BREAK (nfqws2)..."
+    stop_own_process || return 1
     del_firewall
-    stop_own_process
 }
 
 status() {
@@ -172,9 +191,9 @@ status() {
 case "\$1" in
     start) start ;;
     stop) stop ;;
-    restart) stop; sleep 1; start ;;
+    restart) stop && sleep 1 && start ;;
     status) status ;;
-    firewall) add_firewall ;;
+    firewall) if is_own_running; then add_firewall; fi ;;
     *) echo "Usage: \$0 {start|stop|restart|status|firewall}" ;;
 esac
 EOF
